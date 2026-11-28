@@ -1575,7 +1575,7 @@ describe("current session timeline rows", () => {
     const preStepRows = Timeline.constructSessionMessageRows(preStep, true, { type: "idle" }).rows
     expect(preStepRows.map((row) => row._tag)).toEqual(["UserMessage", "Error", "Notice"])
     expect(preStepRows[1]).toEqual(
-      new TimelineRow.Error({ userMessageID: "msg_user", text: "Model unavailable: opencode/gpt-5.2" }),
+      new TimelineRow.Error({ userMessageID: "msg_user", text: "Model unavailable: opencode/gpt-5.2", hint: "model" }),
     )
 
     const betweenSteps = [
@@ -1727,7 +1727,7 @@ describe("current session timeline rows", () => {
       }),
     )
     expect(Timeline.constructSessionMessageRows(quota, true, { type: "idle" }).rows.at(-1)).toEqual(
-      new TimelineRow.Error({ userMessageID: "msg_user", text: "Credit limit exceeded." }),
+      new TimelineRow.Error({ userMessageID: "msg_user", text: "Credit limit exceeded.", hint: "quota" }),
     )
   })
 

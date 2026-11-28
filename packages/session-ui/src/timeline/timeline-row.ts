@@ -1,5 +1,6 @@
 import { Data, Match, Predicate } from "effect"
 import { isScriptFilePartID } from "./facts"
+import type { ErrorHintKind } from "@opencode/util/error-hint"
 
 export type PartRef = {
   messageID: string
@@ -72,6 +73,7 @@ export namespace TimelineRow {
     text: string
     kind?: "free-limit" | "go-limit" | "budget-limit" | "model-budget-limit"
     resetAt?: number
+    hint?: ErrorHintKind
   }> {}
 
   /** The active turn waits to retry its step: `attempt` counts tries, `next` is when the next one starts. */
@@ -169,6 +171,7 @@ export namespace TimelineRow {
       Predicate.isTagged(other, "Error") &&
       other.text === row.text &&
       other.kind === row.kind &&
+      other.hint === row.hint &&
       other.resetAt === row.resetAt,
     Retry: (row) => (other: TimelineRow) =>
       Predicate.isTagged(other, "Retry") &&

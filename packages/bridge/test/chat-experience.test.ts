@@ -14,6 +14,41 @@ function fixtureServer(handle: (request: Request) => Response | Promise<Response
 }
 
 describe("reply boundaries", () => {
+  test("gives an actionable hint for provider failures without forwarding private provider details", async () => {
+    const server = fixtureServer((request) => {
+      if (request.url.endsWith("/wait")) return new Response(null, { status: 204 })
+      if (request.url.includes("/message")) {
+        return Response.json({
+          data: [
+            { ...assistant("msg_failed", ""), error: { type: "provider.auth", message: "fixture private details" } },
+            { id: "msg_current", type: "user" },
+          ],
+          cursor: {},
+        })
+      }
+      return Response.json({ data: { id: "msg_current" } })
+    })
+    const replies: string[] = []
+    try {
+      await deliverMessage({
+        sdk: makeBotSdk(OpenCode.make({ baseUrl: server.url.href })),
+        sessionID: "session",
+        text: "work",
+        promptID: "msg_current",
+        notify: async () => {},
+        log: () => {},
+        reply: async (message) => {
+          replies.push(message)
+        },
+      })
+      expect(replies).toHaveLength(1)
+      expect(replies[0]).toMatch(/检查配置或重新连接|Check them or reconnect/)
+      expect(replies[0]).not.toContain("fixture private details")
+    } finally {
+      server.stop(true)
+    }
+  })
+
   test("does not replay the previous response before the new input is delivered", async () => {
     const server = fixtureServer(() => Response.json({ data: [assistant("msg_old", "old response")], cursor: {} }))
     try {

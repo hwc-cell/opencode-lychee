@@ -1,4 +1,9 @@
 import { isRecord } from "./record"
+import { appendErrorHint } from "@opencode/util/error-hint"
+
+export function withTuiErrorHint(message: string, error: unknown = message) {
+  return appendErrorHint(message, error, process.env.OPENCODE_LANG ?? process.env.LYCHEE_LANG ?? "zh")
+}
 
 type ConfigIssue = { message: string; path: string[] }
 

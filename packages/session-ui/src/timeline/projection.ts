@@ -8,6 +8,7 @@ import type {
   SessionStatus,
 } from "@opencode/client/promise"
 import { Effect, Option, Predicate, Schema } from "effect"
+import { errorHintKind } from "@opencode/util/error-hint"
 import { createComputed, createMemo, createSignal, mapArray, untrack, type Accessor } from "solid-js"
 import { currentContentDefaultOpen, currentToolHasLoadedFiles } from "../message/current-tool-state"
 import { turnCommentary } from "./commentary"
@@ -771,10 +772,12 @@ function stepEvent(
 }
 
 function errorInfo(message: Parameters<typeof usageLimit>[0]): TurnErrorInfo {
+  const limit = { ...usageLimit(message), ...budgetLimit(message) }
+  const hint = limit.kind ? undefined : errorHintKind(message.error)
   return {
     text: unwrapErrorMessage(message.error?.message ?? ""),
-    ...usageLimit(message),
-    ...budgetLimit(message),
+    ...(hint ? { hint } : {}),
+    ...limit,
   }
 }
 

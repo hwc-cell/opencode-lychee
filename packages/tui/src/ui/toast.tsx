@@ -4,7 +4,7 @@ import { useTheme } from "../context/theme"
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { SplitBorder } from "./border"
 import { TextAttributes } from "@opentui/core"
-import { errorMessage } from "../util/error"
+import { errorMessage, withTuiErrorHint } from "../util/error"
 export type ToastOptions = {
   title?: string
   message: string
@@ -165,7 +165,11 @@ function init() {
 
   const toast = {
     show(options: ToastInput) {
-      const toastOptions = { ...options, duration: options.duration ?? 5000 }
+      const toastOptions = {
+        ...options,
+        message: options.variant === "error" ? withTuiErrorHint(options.message) : options.message,
+        duration: options.duration ?? 5000,
+      }
       if (store.currentToast && (paused || store.queue.length > 0)) {
         setStore("queue", (queue) => [...queue, toastOptions])
         return
@@ -174,7 +178,7 @@ function init() {
       start(toastOptions.duration)
     },
     error: (err: unknown) => {
-      toast.show({ variant: "error", message: errorMessage(err) })
+      toast.show({ variant: "error", message: withTuiErrorHint(errorMessage(err), err) })
     },
     pause() {
       if (!store.currentToast || paused) return

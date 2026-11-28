@@ -6,6 +6,7 @@ import { useClipboard } from "../context/clipboard"
 import { useExit } from "../context/exit"
 import { useTuiApp } from "../context/runtime"
 import { describeOS, describeTerminal } from "../util/system"
+import { withTuiErrorHint } from "../util/error"
 
 export function ErrorComponent(props: { error: Error; reset: () => void; mode?: "dark" | "light" }) {
   const term = useTerminalDimensions()
@@ -135,7 +136,9 @@ export function ErrorComponent(props: { error: Error; reset: () => void; mode?: 
           paddingLeft={2}
           paddingRight={2}
         >
-          <text fg={colors.text}>{message}</text>
+          <text fg={colors.text} wrapMode="word">
+            {withTuiErrorHint(message, props.error)}
+          </text>
         </box>
 
         {/* Actions */}

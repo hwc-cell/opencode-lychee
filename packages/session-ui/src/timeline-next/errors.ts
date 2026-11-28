@@ -1,5 +1,6 @@
 import type { SessionMessageAssistant } from "@opencode/client/promise"
 import { Effect, Option, Schema } from "effect"
+import { errorHintKind } from "@opencode/util/error-hint"
 import type { TurnErrorInfo } from "../timeline/turn-phase-machine"
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
@@ -21,10 +22,12 @@ const decodeErrorDetails = Schema.decodeUnknownOption(
 
 /** What a failed step or turn shows: its message, and when a usage limit or budget comes back. */
 export function errorInfo(message: Parameters<typeof usageLimit>[0]): TurnErrorInfo {
+  const limit = { ...usageLimit(message), ...budgetLimit(message) }
+  const hint = limit.kind ? undefined : errorHintKind(message.error)
   return {
     text: unwrapErrorMessage(message.error?.message ?? ""),
-    ...usageLimit(message),
-    ...budgetLimit(message),
+    ...(hint ? { hint } : {}),
+    ...limit,
   }
 }
 

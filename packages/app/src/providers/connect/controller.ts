@@ -9,7 +9,7 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { usePlatform } from "@/runtime/platform/platform"
 import { useServerSDK } from "@/runtime/server/client"
 import { useData } from "@/runtime/server/current"
-import { formatServerError } from "@/runtime/server/errors"
+import { appendServerErrorHint, formatServerError } from "@/runtime/server/errors"
 import { ServerConnection } from "@/runtime/server/registry"
 import { useGlobal } from "@/runtime/server/runtime"
 import { useProviderAccountActions } from "@/settings/providers/account-actions"
@@ -40,6 +40,8 @@ export function createProviderDialogController(options: {
   onConnected?: (provider: string) => void
 }) {
   const language = useLanguage()
+  const describeError = (cause: unknown, fallback?: string) =>
+    appendServerErrorHint(formatServerError(cause, language.t, fallback), cause, language.t)
   const platform = usePlatform()
   const serverSDK = useServerSDK()
   const data = useData()
@@ -387,7 +389,7 @@ export function createProviderDialogController(options: {
           result({
             type: "submit.failed",
             attempt: effect.attempt,
-            error: formatServerError(error, language.t, fallback),
+            error: describeError(error, fallback),
           }),
       )
 
@@ -399,8 +401,7 @@ export function createProviderDialogController(options: {
         .complete({ integrationID, attemptID: effect.signIn.authorization.attemptID, location, code: effect.value })
         .then(
           () => result({ type: "paste.accepted", attempt: effect.attempt }),
-          (error) =>
-            result({ type: "paste.rejected", attempt: effect.attempt, error: formatServerError(error, language.t) }),
+          (error) => result({ type: "paste.rejected", attempt: effect.attempt, error: describeError(error) }),
         )
 
       return
@@ -422,7 +423,7 @@ export function createProviderDialogController(options: {
     if (effect.method.type === "command") {
       void serverSDK.api.integration.command.connect({ integrationID, methodID: effect.method.id, location }).then(
         (response) => result({ type: "command.started", attempt: effect.attempt, command: response.data }),
-        (error) => failed(formatServerError(error, language.t)),
+        (error) => failed(describeError(error)),
       )
 
       return
@@ -433,7 +434,7 @@ export function createProviderDialogController(options: {
     if (effect.method.type === "external") {
       void serverSDK.api.integration.connect.external(input).then(
         () => result({ type: "external.saved", attempt: effect.attempt }),
-        (error) => failed(formatServerError(error, language.t)),
+        (error) => failed(describeError(error)),
       )
 
       return
@@ -449,8 +450,7 @@ export function createProviderDialogController(options: {
         url.searchParams.set("return_window", platform.windowID)
         result({ type: "oauth.started", attempt: effect.attempt, authorization: { ...response.data, url: url.href } })
       },
-      (error) =>
-        failed(isConsole ? language.t("provider.connect.console.startFailed") : formatServerError(error, language.t)),
+      (error) => failed(isConsole ? language.t("provider.connect.console.startFailed") : describeError(error)),
     )
   }
 
@@ -480,7 +480,7 @@ export function createProviderDialogController(options: {
               error: status.status === "failed" ? status.message : language.t("provider.connect.command.expired"),
             })
           },
-          (error) => polled({ status: "failed", error: formatServerError(error, language.t) }),
+          (error) => polled({ status: "failed", error: describeError(error) }),
         )
 
       return
@@ -515,9 +515,7 @@ export function createProviderDialogController(options: {
         (error) =>
           polled({
             status: "unreachable",
-            error: isConsole
-              ? language.t("provider.connect.console.statusFailed")
-              : formatServerError(error, language.t),
+            error: isConsole ? language.t("provider.connect.console.statusFailed") : describeError(error),
           }),
       )
   }

@@ -1514,7 +1514,7 @@ export function createSessionTimelineRowRenderer(input: {
     return (
       <Frame row={current()}>
         <div data-slot="session-turn-message-container" class={`w-full ${padding()}`}>
-          <Switch fallback={<SessionError message={current().text} />}>
+          <Switch fallback={<SessionError message={current().text} hint={current().hint} />}>
             <Match when={budgetLimit()}>
               {(notice) => (
                 <div

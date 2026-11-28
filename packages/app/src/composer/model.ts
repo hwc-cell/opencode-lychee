@@ -19,7 +19,7 @@ import { useData, useServer } from "@/runtime/server/current"
 import { useServerSDK } from "@/runtime/server/client"
 import { readLocalImage } from "@/runtime/server/image"
 import { showToast } from "@/shell/notifications/toast"
-import { formatServerError } from "@/runtime/server/errors"
+import { appendServerErrorHint, formatServerError } from "@/runtime/server/errors"
 import { Skill } from "@opencode/schema/skill"
 import { Session } from "@opencode/schema/session"
 import { abort } from "@opencode/util/abort"
@@ -328,7 +328,11 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
           title: language.t(sendFailedTitle[kind]),
           description:
             kind === "command"
-              ? formatServerError(error, language.t, language.t("common.requestFailed"))
+              ? appendServerErrorHint(
+                  formatServerError(error, language.t, language.t("common.requestFailed")),
+                  error,
+                  language.t,
+                )
               : composerErrorMessage(language, error),
         }),
     },
@@ -656,7 +660,8 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
 }
 
 function composerErrorMessage(language: ReturnType<typeof useLanguage>, cause: unknown) {
-  if (Predicate.hasProperty(cause, "message") && Predicate.isString(cause.message)) return cause.message
+  const format = (message: string) => appendServerErrorHint(message, cause, language.t)
+  if (Predicate.hasProperty(cause, "message") && Predicate.isString(cause.message)) return format(cause.message)
 
   if (
     Predicate.hasProperty(cause, "data") &&
@@ -664,9 +669,9 @@ function composerErrorMessage(language: ReturnType<typeof useLanguage>, cause: u
     Predicate.isString(cause.data.message) &&
     cause.data.message
   )
-    return cause.data.message
+    return format(cause.data.message)
 
-  return language.t("common.requestFailed")
+  return format(language.t("common.requestFailed"))
 }
 
 function openComment(

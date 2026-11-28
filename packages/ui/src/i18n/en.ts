@@ -1,4 +1,7 @@
+import { errorHintEnglish } from "@opencode/util/error-hint"
+
 const source = {
+  ...errorHintEnglish,
   "ui.preview.controls": "Preview controls",
   "ui.preview.zoomIn": "Zoom in",
   "ui.preview.zoomOut": "Zoom out",

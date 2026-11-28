@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
-import { t } from "./i18n"
+import { appendErrorHint } from "@opencode/util/error-hint"
+import { bridgeLang, t } from "./i18n"
 import { turnReceipt, type ReceiptMessage, type TurnReceipt } from "./receipt"
 
 // 通道无关的聊天代理核心: 处理"发消息给 AI -> 等待 -> 回复"全过程。
@@ -201,7 +202,7 @@ export async function interruptAll(sdk: BotSdk): Promise<void> {
 type AssistantMessage = ReceiptMessage & {
   id?: string
   type?: string
-  error?: { name?: string; type?: string }
+  error?: { name?: string; type?: string; message?: string; status?: number }
   content?: Array<NonNullable<ReceiptMessage["content"]>[number] & { text?: string }>
 }
 
@@ -417,6 +418,7 @@ export async function deliverMessage(args: DeliverArgs): Promise<void> {
   if (args.cancelled?.()) return
   const startedAt = Date.now()
   const { sdk, sessionID, text, reply, log } = args
+  const failure = (error: unknown) => reply(appendErrorHint(t("error"), error, bridgeLang()))
   const notify = args.notify ?? reply
   const stream = args.stream ?? reply
   const v2 = sdk.v2.session
@@ -463,7 +465,7 @@ export async function deliverMessage(args: DeliverArgs): Promise<void> {
           `prompt 递交失败 (${attempt}/${PROMPT_ADMISSION_ATTEMPTS}): ${error instanceof Error ? error.message : error}`,
         )
         if (attempt === PROMPT_ADMISSION_ATTEMPTS) {
-          await reply(t("error"))
+          await failure(error)
           return
         }
         await sleep(WAIT_RECONNECT_DELAY_MS)
@@ -524,11 +526,11 @@ export async function deliverMessage(args: DeliverArgs): Promise<void> {
       return
     }
     log(`模型出错 (${errorName ?? "unknown"}), 服务端重试已结束, 不再重复提交用户消息`)
-    await reply(t("error"))
+    await failure(response?.error)
   } catch (error) {
     if (state.abortedByUser || args.cancelled?.()) return
     log(`处理失败: ${error instanceof Error ? error.message : error}`)
-    await reply(t("error"))
+    await failure(error)
   } finally {
     if (runState.get(sessionID) === state) runState.delete(sessionID)
   }

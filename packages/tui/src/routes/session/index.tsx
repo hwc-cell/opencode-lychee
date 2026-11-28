@@ -75,7 +75,7 @@ import { Composer } from "./composer"
 import { busyCounts, busyTab } from "./composer/tabs"
 import { filetype } from "../../util/filetype"
 import parsers from "../../parsers-config"
-import { errorMessage } from "../../util/error"
+import { errorMessage, withTuiErrorHint } from "../../util/error"
 import { useToast } from "../../ui/toast"
 import stripAnsi from "strip-ansi"
 import { usePromptRef } from "../../context/prompt"
@@ -2203,7 +2203,9 @@ function AssistantFooter(props: { message: SessionMessageAssistant }) {
         <Switch
           fallback={
             <box paddingLeft={3}>
-              <text fg={theme.text.feedback.error.base}>Error: {errorMessage(props.message.error)}</text>
+              <text fg={theme.text.feedback.error.base}>
+                {withTuiErrorHint(`Error: ${errorMessage(props.message.error)}`, props.message.error)}
+              </text>
             </box>
           }
         >

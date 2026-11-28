@@ -109,6 +109,7 @@
       "version": "0.0.1",
       "dependencies": {
         "@opencode/client": "workspace:*",
+        "@opencode/util": "workspace:*",
         "qrcode": "^1.5.4",
       },
       "devDependencies": {

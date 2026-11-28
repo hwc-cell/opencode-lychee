@@ -11,6 +11,7 @@ import { Updater } from "./services/updater"
 import { OPENCODE_ARTIFACT, OPENCODE_CHANNEL, OPENCODE_LOCAL, OPENCODE_VERSION } from "./version"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Global } from "@opencode/util/global"
+import { appendErrorHint } from "@opencode/util/error-hint"
 import { AppProcess } from "@opencode/util/process"
 import { Config } from "./config"
 import { Npm } from "@opencode/util/npm"
@@ -191,8 +192,10 @@ Effect.gen(function* () {
   Effect.tapCause((cause) =>
     Effect.sync(() => {
       if (Cause.hasInterruptsOnly(cause)) return
-      if (!getErrorReported(Cause.squash(cause))) return
-      process.stderr.write(Cause.pretty(cause) + "\n")
+      const error = Cause.squash(cause)
+      if (!getErrorReported(error)) return
+      const locale = process.env.OPENCODE_LANG ?? process.env.LYCHEE_LANG ?? "zh"
+      process.stderr.write(appendErrorHint(Cause.pretty(cause), error, locale) + "\n")
     }),
   ),
   NodeRuntime.runMain({

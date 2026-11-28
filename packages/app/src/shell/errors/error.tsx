@@ -7,6 +7,7 @@ import { Predicate } from "effect"
 import { Updater } from "@opencode/plugin/gui/updater"
 import { usePlatform } from "@/runtime/platform/platform"
 import { useLanguage } from "@/runtime/i18n/language"
+import { errorHintKey, errorHintKind } from "@opencode/util/error-hint"
 import { createIpcClients } from "@/runtime/plugin/ipc"
 import { Icon } from "@opencode/ui/icon"
 import { errorDescriptionKey, errorStatus } from "./description"
@@ -415,6 +416,9 @@ export const ErrorPage: Component<ErrorPageProps> = (props) => {
               ? language.t("error.page.description.status", { status: status()! })
               : language.t(errorDescriptionKey(props.error))}
           </p>
+          <Show when={errorHintKind(props.error)}>
+            {(kind) => <p class="text-sm text-text-weak">{language.t(errorHintKey(kind()))}</p>}
+          </Show>
         </div>
         <TextField
           value={formattedError()}

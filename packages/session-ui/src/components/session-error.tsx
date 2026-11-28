@@ -1,6 +1,8 @@
 import { createMemo, Show } from "solid-js"
 import { Card } from "@opencode/ui/card"
 import { Icon } from "@opencode/ui/icon"
+import { useI18n } from "@opencode/ui/context/i18n"
+import { errorHintKey, errorHintKind, type ErrorHintKind } from "@opencode/util/error-hint"
 import { LinkedText } from "./linked-text"
 
 export function SessionErrorMessage(props: { message: string; links?: boolean }) {
@@ -27,13 +29,20 @@ export function SessionErrorMessage(props: { message: string; links?: boolean })
   )
 }
 
-export function SessionError(props: { message: string }) {
+export function SessionError(props: { message: string; hint?: ErrorHintKind }) {
+  const i18n = useI18n()
+  const hint = () => props.hint ?? errorHintKind(props.message)
   return (
     <Card variant="error" class="error-card" data-kind="session-error-card">
       <div class="flex w-full min-w-0 items-start gap-2">
         <Icon name="outline-hexagonal-warning" class="shrink-0 text-v2-state-fg-danger" />
         <div class="min-w-0">
           <SessionErrorMessage message={props.message} links />
+          <Show when={hint()}>
+            {(kind) => (
+              <div class="mt-1 text-[13px] leading-text-compact text-text-weak">{i18n.t(errorHintKey(kind()))}</div>
+            )}
+          </Show>
         </div>
       </div>
     </Card>
