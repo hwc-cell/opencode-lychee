@@ -1,9 +1,11 @@
 import { RGBA } from "@opentui/core"
 import { useTheme } from "../context/theme"
 import { Spinner } from "./spinner"
+import { useArrivalOpacity } from "../ui/arrival"
 
 export function Reconnecting(props: { managed?: boolean }) {
   const theme = useTheme()
+  const opacity = useArrivalOpacity()
 
   return (
     <box
@@ -19,6 +21,7 @@ export function Reconnecting(props: { managed?: boolean }) {
     >
       <box
         width={48}
+        opacity={opacity()}
         maxWidth="90%"
         flexDirection="column"
         backgroundColor={theme.background.raised.base}
@@ -30,9 +33,7 @@ export function Reconnecting(props: { managed?: boolean }) {
       >
         <Spinner color={theme.text.base}>{props.managed ? "Restarting service…" : "Connection lost…"}</Spinner>
         <text fg={theme.text.muted}>
-          {props.managed
-            ? "Your session will resume automatically."
-            : "Reconnecting to the server automatically."}
+          {props.managed ? "Your session will resume automatically." : "Reconnecting to the server automatically."}
         </text>
       </box>
     </box>

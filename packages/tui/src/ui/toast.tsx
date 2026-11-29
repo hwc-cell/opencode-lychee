@@ -5,6 +5,7 @@ import { useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { SplitBorder } from "./border"
 import { TextAttributes } from "@opentui/core"
 import { errorMessage, withTuiErrorHint } from "../util/error"
+import { useArrivalOpacity } from "./arrival"
 export type ToastOptions = {
   title?: string
   message: string
@@ -26,6 +27,7 @@ function ToastSurface(props: {
   const theme = useTheme()
   const dimensions = useTerminalDimensions()
   const renderer = useRenderer()
+  const opacity = useArrivalOpacity()
   const [hovered, setHovered] = createSignal(false)
   const hover = (value: boolean) => {
     setHovered(value)
@@ -46,6 +48,7 @@ function ToastSurface(props: {
   return (
     <box
       position="absolute"
+      opacity={opacity()}
       top={1}
       right={2}
       maxWidth={Math.min(60, dimensions().width - 6)}

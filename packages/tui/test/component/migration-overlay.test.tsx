@@ -83,6 +83,21 @@ test("reports a migration error from the status", async () => {
   }
 })
 
+test("shows measured migration progress without changing the exact counts", async () => {
+  const setup = await mount([
+    () => json({ status: "running", progress: { label: "Migrating", numerator: 1, denominator: 3 } }),
+  ])
+  try {
+    await until(() => !!setup.app.renderer.root.findDescendantById("migration.progress"))
+    await setup.app.renderOnce()
+    const frame = setup.app.captureCharFrame()
+    expect(frame).toContain("Migrating 1/3")
+    expect(frame).toContain("━━━━────────")
+  } finally {
+    setup.app.renderer.destroy()
+  }
+})
+
 test("reports failure once transient retries run out", async () => {
   const setup = await mount([starting])
   try {

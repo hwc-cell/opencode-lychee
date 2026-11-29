@@ -73,6 +73,7 @@ import { truncateFilePath } from "../../ui/file-path"
 import { PromptMetadataRow } from "./metadata"
 import { toggleVoiceRecording, useVoiceDictation, voiceToolInstalled } from "../../util/voice"
 import { OpenUseToggle } from "./open-use"
+import { VoiceStatus } from "./voice-status"
 import { limitLabel, useUsageLimits } from "../usage"
 
 export type PromptProps = {
@@ -2049,22 +2050,7 @@ export function Prompt(props: PromptProps) {
               </box>
             </Slot>
             <Show when={showVoice()}>
-              <text
-                fg={
-                  voice()?.state === "error"
-                    ? theme.text.feedback.error.base
-                    : voice()?.state === "recording"
-                      ? theme.text.action.primary.base
-                      : theme.text.muted
-                }
-                wrapMode="none"
-              >
-                {voice()?.state === "recording"
-                  ? "🎙️ 录音中 · ctrl+r 停止"
-                  : voice()?.state === "error"
-                    ? "🎤 语音权限异常"
-                    : "🎤 ctrl+r 语音"}
-              </text>
+              <VoiceStatus state={voice()?.state} />
             </Show>
             <OpenUseToggle />
             <Slot path="prompt.footer.file" input={footerInput()}>

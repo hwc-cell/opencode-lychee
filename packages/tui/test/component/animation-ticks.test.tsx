@@ -6,12 +6,14 @@ import { testRender, type JSX } from "@opentui/solid"
 import { createSignal, Show } from "solid-js"
 import { FadeInText } from "../../src/component/fade-in-text"
 import { OneCellSpinner } from "../../src/component/one-cell-spinner"
+import { VoiceStatus } from "../../src/component/prompt/voice-status"
 import { ShimmerText } from "../../src/component/shimmer-text"
 import { Spinner, SPINNER_FRAMES } from "../../src/component/spinner"
 import "../../src/component/title-shimmer"
 import { ConfigProvider } from "../../src/config"
 import { ThemeProvider } from "../../src/context/theme"
 import { createAnimatable, tween } from "../../src/ui/animation"
+import { useArrivalOpacity } from "../../src/ui/arrival"
 import { BLOCK_LOW_COMET, SEED_WORK } from "../../src/ui/one-cell-motion"
 import { countTickers } from "../fixture/animation-ticks"
 import { emptyThemeSource, tmpdir } from "../fixture/fixture"
@@ -20,7 +22,7 @@ import { createTuiResolvedConfig } from "../fixture/tui-runtime"
 
 // Mounts `view` on a manual clock and counts frames; each step waits for renderer.idle(), so it also shows that
 // the renderer goes idle between ticks while the view animates.
-async function mount(view: () => JSX.Element) {
+async function mount(view: () => JSX.Element, animations = true) {
   await using temporary = await tmpdir()
   const clock = new ManualClock()
   const [shown, setShown] = createSignal(true)
@@ -28,7 +30,7 @@ async function mount(view: () => JSX.Element) {
   const app = await testRender(
     () => (
       <TestTuiContexts directory={temporary.path} paths={{ state: temporary.path }}>
-        <ConfigProvider config={createTuiResolvedConfig()}>
+        <ConfigProvider config={createTuiResolvedConfig({ animations })}>
           <ThemeProvider mode="dark" source={emptyThemeSource}>
             <Show when={shown()}>
               <box visible={visible()}>{view()}</box>
@@ -55,6 +57,49 @@ async function mount(view: () => JSX.Element) {
     },
   })
 }
+
+test.each([true, false])(
+  "status panel stays readable and settles without leaving a ticker (animations=%s)",
+  async (enabled) => {
+    const [visible, setVisible] = createSignal(false)
+    using tickers = countTickers()
+    await using app = await mount(() => {
+      const opacity = useArrivalOpacity(visible)
+      return (
+        <box id="arrival-fixture" opacity={opacity()}>
+          <text>Ready</text>
+        </box>
+      )
+    }, enabled)
+    const panel = app.renderer.root.findDescendantById("arrival-fixture")!
+    expect(panel.opacity).toBe(1)
+    setVisible(true)
+    await app.run(65)
+    if (enabled) {
+      expect(panel.opacity).toBeGreaterThan(0.82)
+      expect(panel.opacity).toBeLessThan(1)
+    } else expect(panel.opacity).toBe(1)
+    expect(app.captureCharFrame()).toContain("Ready")
+    await app.run(180)
+    expect(panel.opacity).toBe(1)
+    expect(tickers()).toBe(0)
+  },
+)
+
+test("voice activity ticks only while the helper reports recording", async () => {
+  const [state, setState] = createSignal("idle")
+  using tickers = countTickers()
+  await using app = await mount(() => <VoiceStatus state={state()} />)
+  await app.run(30)
+  expect(tickers()).toBe(0)
+  setState("recording")
+  await app.run(100)
+  expect(app.captureCharFrame()).toContain("录音中")
+  expect(tickers()).toBe(1)
+  setState("idle")
+  await app.run(30)
+  expect(tickers()).toBe(0)
+})
 
 function Tween() {
   const motion = createAnimatable({ x: 0 }, { transition: tween({ duration: 10 }) })

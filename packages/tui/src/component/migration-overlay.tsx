@@ -1,7 +1,10 @@
 import { ClientError } from "@opencode/client/promise"
-import { createSignal, onCleanup, onMount, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js"
 import { useClient } from "../context/client"
+import { useConfig } from "../config"
 import { useTheme } from "../context/theme"
+import { createAnimatable, tween } from "../ui/animation"
+import { useArrivalOpacity } from "../ui/arrival"
 import { SplitBorder } from "../ui/border"
 import { useToast } from "../ui/toast"
 import { errorMessage } from "../util/error"
@@ -18,6 +21,13 @@ export function MigrationOverlay(props: { interval?: number }) {
   const toast = useToast()
   const theme = useTheme()
   const [progress, setProgress] = createSignal<Progress>()
+  const opacity = useArrivalOpacity(() => progress() !== undefined)
+  const fraction = createMemo(() => {
+    const numerator = progress()?.numerator ?? NaN
+    const denominator = progress()?.denominator ?? NaN
+    if (!Number.isFinite(numerator) || !Number.isFinite(denominator) || denominator <= 0) return
+    return Math.max(0, Math.min(1, numerator / denominator))
+  })
   const abort = new AbortController()
   const interval = props.interval ?? 1_000
 
@@ -62,10 +72,11 @@ export function MigrationOverlay(props: { interval?: number }) {
       {(value) => (
         <box
           position="absolute"
+          opacity={opacity()}
           zIndex={10_000}
           top={1}
           right={2}
-          flexDirection="row"
+          flexDirection="column"
           backgroundColor={theme.background.raised.high}
           border={["left"]}
           borderColor={theme.text.feedback.info.base}
@@ -79,9 +90,30 @@ export function MigrationOverlay(props: { interval?: number }) {
             {value().label}
             {count(value())}
           </Spinner>
+          <Show when={fraction() !== undefined}>
+            <MigrationProgress fraction={() => fraction() ?? 0} />
+          </Show>
         </box>
       )}
     </Show>
+  )
+}
+
+function MigrationProgress(props: { fraction: () => number }) {
+  const theme = useTheme()
+  const config = useConfig().data
+  const width = 12
+  const motion = createAnimatable(
+    { value: props.fraction() },
+    { enabled: () => config.animations !== false, transition: tween({ duration: 0.18 }) },
+  )
+  createEffect(() => motion.animate({ value: props.fraction() }))
+  const filled = createMemo(() => Math.round(motion.value().value * width))
+  return (
+    <text id="migration.progress" wrapMode="none">
+      <span style={{ fg: theme.text.feedback.info.base }}>{"━".repeat(filled())}</span>
+      <span style={{ fg: theme.text.muted }}>{"─".repeat(width - filled())}</span>
+    </text>
   )
 }
 
