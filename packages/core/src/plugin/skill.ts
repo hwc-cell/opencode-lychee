@@ -8,6 +8,7 @@ import { Effect } from "effect"
 import { AbsolutePath } from "../schema.js"
 import { Skill } from "../skill.js"
 import { Config } from "../config.js"
+import { Environment } from "../environment/index.js"
 import { Flag } from "../flag.js"
 import { SkillFile } from "../config/plugin/skill-file.js"
 import { Global } from "@opencode/util/global"
@@ -30,7 +31,9 @@ export const Plugin = define({
   id: "opencode.skill",
   effect: Effect.fn(function* (ctx) {
     const reportContent = yield* reportContentWithDiagnostics(ctx.app)
-    const api = yield* Flag.enabled("opencode_api")
+    const environment = yield* Environment.Service
+    // The API section and its files describe `opencode://` fetch, which only a local environment has.
+    const api = environment.id === Environment.localID && (yield* Flag.enabled("opencode_api"))
     const skills = yield* Skill.Service
     // Skill.Service rather than ctx.skill, whose editor can't add a skill's files.
     yield* skills.transform((editor) => {
