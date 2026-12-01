@@ -20,13 +20,15 @@ func writeState(_ state: [String: Any]) {
   value["ts"] = Int(Date().timeIntervalSince1970 * 1000)
   guard let data = try? JSONSerialization.data(withJSONObject: value) else { return }
   try? FileManager.default.createDirectory(atPath: stateDir, withIntermediateDirectories: true)
-  try? data.write(to: URL(fileURLWithPath: statePath))
+  try? data.write(to: URL(fileURLWithPath: statePath), options: .atomic)
 }
 
 final class Recorder: NSObject, AVAudioRecorderDelegate {
   private var recorder: AVAudioRecorder?
+  private var transcribing = false
 
-  func start() {
+  func start() -> Bool {
+    guard recorder == nil, !transcribing else { return false }
     try? FileManager.default.removeItem(atPath: audioPath)
     let settings: [String: Any] = [
       AVFormatIDKey: kAudioFormatLinearPCM,
@@ -40,13 +42,16 @@ final class Recorder: NSObject, AVAudioRecorderDelegate {
       next.delegate = self
       if next.record() {
         recorder = next
+        writeState(["state": "recording"])
         print("▶️ recording → \(audioPath)")
+        return true
       } else {
         writeState(["state": "error", "message": "录音启动失败(请检查麦克风权限)"])
       }
     } catch {
       writeState(["state": "error", "message": "录音启动失败: \(error.localizedDescription)"])
     }
+    return false
   }
 
   func stopRaw() {
@@ -55,8 +60,12 @@ final class Recorder: NSObject, AVAudioRecorderDelegate {
   }
 
   func stopAndTranscribe() {
+    guard recorder != nil else { return }
     stopRaw()
+    transcribing = true
+    writeState(["state": "transcribing"])
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+      defer { self.transcribing = false }
       transcribe()
     }
   }
@@ -87,12 +96,18 @@ func transcribe() {
   }
   let process = Process()
   process.executableURL = URL(fileURLWithPath: whisper)
-  process.arguments = ["-m", modelPath, "-f", audioPath, "-l", "zh", "--no-prints", "-otxt", "-of", "\(audioPath).out"]
+  let outputPrefix = "\(audioPath).\(UUID().uuidString)"
+  let output = "\(outputPrefix).txt"
+  defer { try? FileManager.default.removeItem(atPath: output) }
+  process.arguments = ["-m", modelPath, "-f", audioPath, "-l", "zh", "--no-prints", "-otxt", "-of", outputPrefix]
   process.standardError = FileHandle.nullDevice
   do {
     try process.run()
     process.waitUntilExit()
-    let output = "\(audioPath).out.txt"
+    guard process.terminationStatus == 0 else {
+      writeState(["state": "error", "message": "转写失败(退出码 \(process.terminationStatus))"])
+      return
+    }
     if let text = try? String(contentsOfFile: output, encoding: .utf8) {
       let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
       writeState(
@@ -102,7 +117,7 @@ func transcribe() {
       )
       return
     }
-    writeState(["state": "error", "message": "转写失败(退出码 \(process.terminationStatus))"])
+    writeState(["state": "error", "message": "转写没有产生文本，请再试一次"])
   } catch {
     writeState(["state": "error", "message": "转写失败: \(error.localizedDescription)"])
   }
@@ -134,12 +149,9 @@ func runEventTap() {
         let commandDown = event.flags.contains(.maskCommand)
         let isLeft = keyCode == leftCommand || keyCode == 0
         if isLeft && commandDown && !isDown {
-          isDown = true
-          writeState(["state": "recording"])
-          recorder.start()
+          isDown = recorder.start()
         } else if isLeft && !commandDown && isDown {
           isDown = false
-          writeState(["state": "recording"])
           recorder.stopAndTranscribe()
         }
       }
@@ -161,13 +173,13 @@ let controlPath = "\(stateDir)/voice.ctl"
 
 func runRecordMode() {
   try? FileManager.default.removeItem(atPath: controlPath)
-  writeState(["state": "recording"])
-  recorder.start()
+  guard recorder.start() else { return }
   while !FileManager.default.fileExists(atPath: controlPath) {
     usleep(200_000)
   }
   try? FileManager.default.removeItem(atPath: controlPath)
   recorder.stopRaw()
+  writeState(["state": "transcribing"])
   usleep(400_000)
   transcribe()
 }

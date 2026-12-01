@@ -86,7 +86,7 @@ test.each([true, false])(
   },
 )
 
-test("voice activity ticks only while the helper reports recording", async () => {
+test("voice activity distinguishes recording from later transcription and stops when idle", async () => {
   const [state, setState] = createSignal("idle")
   using tickers = countTickers()
   await using app = await mount(() => <VoiceStatus state={state()} />)
@@ -96,6 +96,10 @@ test("voice activity ticks only while the helper reports recording", async () =>
   await app.run(100)
   expect(app.captureCharFrame()).toContain("录音中")
   expect(tickers()).toBe(1)
+  setState("transcribing")
+  await app.run(100)
+  expect(app.captureCharFrame()).toContain("转写中")
+  expect(app.captureCharFrame()).not.toContain("ctrl+r 停止")
   setState("idle")
   await app.run(30)
   expect(tickers()).toBe(0)

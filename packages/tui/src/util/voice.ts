@@ -20,6 +20,7 @@ export function voiceToolInstalled() {
 
 export function toggleVoiceRecording(current?: VoiceStatus) {
   if (!voiceToolInstalled()) return
+  if (current?.state === "transcribing") return
   if (current?.state === "recording") {
     spawn(voiceBin, ["--stop"], { stdio: "ignore" })
     return
@@ -50,7 +51,7 @@ export function useVoiceDictation(onResult: (text: string) => void) {
       if (status.text) onResult(status.text)
       writeFileSync(statusPath, JSON.stringify({ state: "idle", ts: status.ts }))
     } catch {
-      // The helper writes atomically enough for polling; ignore transient reads.
+      // The helper may not have written its first state yet.
     }
   }, 500)
   onCleanup(() => clearInterval(timer))
