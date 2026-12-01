@@ -1,4 +1,4 @@
-import { OpenCode, type OpenCodeClient } from "@opencode/client"
+import { OpenCode, type OpenCodeClient, type SessionInfo } from "@opencode/client"
 import { randomUUID } from "node:crypto"
 import { stat } from "node:fs/promises"
 import { homedir } from "node:os"
@@ -97,6 +97,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 type Session = { id: string; created: boolean }
 type SessionFn = (key: string, model?: BridgeModelRef) => Promise<Session | undefined>
+
+function handoffMatches(info: SessionInfo | undefined, id: string, directory: string) {
+  return info?.id === id && info.location.directory === directory && !info.time.archived
+}
 
 function statusCode(error: unknown): number | undefined {
   if (!error || typeof error !== "object") return
@@ -315,8 +319,7 @@ export async function runWeixinBridge(opts: BridgeOptions): Promise<void> {
         const info = await client.session
           .get({ sessionID: offer.id }, { signal: AbortSignal.timeout(5000) })
           .catch(() => undefined)
-        if (!info || info.id !== offer.id || info.location.directory !== offer.directory || info.time.archived)
-          return t("takeoverUnavailable")
+        if (!info || !handoffMatches(info, offer.id, offer.directory)) return t("takeoverUnavailable")
         if ((generations.get(chat) ?? 0) !== generation || isQueued(chat) || pending.has(chat)) return t("takeoverBusy")
         if (readState().credential?.token !== cred.token) return t("offerInvalid")
         invalidate(chat)
@@ -335,10 +338,16 @@ export async function runWeixinBridge(opts: BridgeOptions): Promise<void> {
       },
       switchSession: async (id) => {
         const userKey = conversationKey(cred.accountId, msg)
-        if (!listSessions(readState(), userKey, opts.dir).some((session) => session.id === id)) return false
+        const state = readState()
+        if (!listSessions(state, userKey, opts.dir).some((session) => session.id === id)) return false
         const generation = generations.get(userKey) ?? 0
         try {
-          await sdk.v2.session.messages({ sessionID: id, limit: 1, order: "desc" }, { throwOnError: true })
+          if (isHandoffSession(state, userKey, opts.dir, id)) {
+            const info = await client.session.get({ sessionID: id }, { signal: AbortSignal.timeout(5000) })
+            if (!handoffMatches(info, id, currentDirectory(state, userKey, opts.dir))) return false
+          } else {
+            await sdk.v2.session.messages({ sessionID: id, limit: 1, order: "desc" }, { throwOnError: true })
+          }
         } catch {
           return false
         }
@@ -614,6 +623,13 @@ async function handleMessage(args: {
     }
     try {
       const info = await args.client.session.get({ sessionID: id }, { signal: AbortSignal.timeout(5000) })
+      if (
+        isHandoffSession(state, userKey, opts.dir, id) &&
+        !handoffMatches(info, id, currentDirectory(state, userKey, opts.dir))
+      ) {
+        await reply(t("handoffMoved"))
+        return
+      }
       const result = value ? (await generateStageSummary(args.client, info)).body : await readStageSummary(info)
       await reply(result || t("summaryMissing")).catch(() => opts.log("小结回复发送失败"))
     } catch {
@@ -665,6 +681,11 @@ async function handleMessage(args: {
           const ready = await session(userKey, next)
           if (!ready) return false
           try {
+            const current = readState()
+            if (isHandoffSession(current, userKey, opts.dir, ready.id)) {
+              const info = await args.client.session.get({ sessionID: ready.id }, { signal: AbortSignal.timeout(5000) })
+              if (!handoffMatches(info, ready.id, currentDirectory(current, userKey, opts.dir))) return false
+            }
             await sdk.v2.session.switchModel({ sessionID: ready.id, model: next }, { throwOnError: true })
             updateState((current) => {
               if (current.credential?.token !== token) return
@@ -791,6 +812,18 @@ async function handleMessage(args: {
       }
       if (ready.created) await reply(t("created"))
       if (cancelled()) return
+      const current = readState()
+      const adopted = isHandoffSession(current, userKey, opts.dir, sessionID)
+      if (adopted) {
+        const info = await args.client.session
+          .get({ sessionID }, { signal: AbortSignal.timeout(5000) })
+          .catch(() => undefined)
+        if (cancelled()) return
+        if (!handoffMatches(info, sessionID, currentDirectory(current, userKey, opts.dir))) {
+          await reply(t(info ? "handoffMoved" : "handoffCheckFailed"))
+          return
+        }
+      }
       const stopTyping = keepTyping((status, signal) =>
         sendTyping({ token, baseUrl, userId: msg.from_user_id!, contextToken: msg.context_token, status, signal }),
       )
@@ -803,7 +836,7 @@ async function handleMessage(args: {
           text: prompt.text,
           files: prompt.files,
           promptID: promptID(accountId, msg),
-          model: isHandoffSession(readState(), userKey, opts.dir, sessionID) ? undefined : model,
+          model: adopted ? undefined : model,
           cancelled,
           poll:
             msg.from_user_id === ownerUserId && !msg.group_id

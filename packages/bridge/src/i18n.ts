@@ -39,6 +39,8 @@ const messages: Record<BridgeLang, Record<string, string>> = {
     takeoverUsage: "在电脑打开会话，输入 /weixin-handoff 获取接力码，然后在这里发送 /takeover <接力码>。",
     takeoverBusy: "当前聊天还有任务在处理。请等它结束，再从电脑生成新的接力码。",
     takeoverUnavailable: "找不到对应的会话，或该会话已归档。请确认电脑和微信桥连接同一服务。",
+    handoffMoved: "会话目录已变更或会话已归档。请在电脑重新接力。",
+    handoffCheckFailed: "暂时无法确认接力会话。请检查电脑是否在线或重新接力。",
     takeoverReady:
       "✅ 已接入「{title}」\n目录：{directory}\n可直接发消息继续。回到电脑可用 OpenCode-Lychee -s {id} 打开。",
     fileUsage: "在电脑的 TUI 输入 /weixin-file 选择文件，然后在这里发送 /file <领取码>。",
@@ -178,6 +180,8 @@ const messages: Record<BridgeLang, Record<string, string>> = {
     takeoverUsage: "Open a TUI session, use /weixin-handoff, then send /takeover <code> here.",
     takeoverBusy: "This chat still has tasks running. Wait for them to finish, then generate another code.",
     takeoverUnavailable: "The session was not found or is archived. Check that the TUI and bridge use the same server.",
+    handoffMoved: "The session moved or was archived. Hand it off again from the computer.",
+    handoffCheckFailed: "Could not verify the handed-off session. Check the computer or hand it off again.",
     takeoverReady:
       "✅ Connected to “{title}”\nDirectory: {directory}\nSend a message to continue. On the computer, use OpenCode-Lychee -s {id}.",
     fileUsage: "Use /weixin-file in the TUI to select a file, then send /file <code> here.",

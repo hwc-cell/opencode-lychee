@@ -32,6 +32,7 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
   let cursor = 0
   let sequence = 0
   let questionPending = false
+  let desktopDirectory = second
   let uploadSlots = 0
   let summaries = 0
   let exitCode: number | undefined
@@ -106,7 +107,7 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
       }
       const sessionID = url.pathname.match(/\/session\/([^/]+)/)?.[1]
       if (request.method === "GET" && url.pathname === `/api/session/${sessionID}`) {
-        const directory = sessionID === "ses_desktop" ? second : first
+        const directory = sessionID === "ses_desktop" ? desktopDirectory : first
         return Response.json({
           data: {
             id: sessionID,
@@ -370,6 +371,18 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
     )
     expect(modelSwitches).not.toContain("ses_desktop")
     complete("ses_desktop")
+    await until(() => reply("owner", "完成：在手机上继续"), "desktop session finishes")
+
+    desktopDirectory = first
+    const moved = inject("不应在新目录执行")
+    await until(
+      () =>
+        !state().inbox?.[messageKey(account, moved)] &&
+        (reply("owner", "请在电脑重新接力") || prompts.some((prompt) => prompt.text === "不应在新目录执行")),
+      "the bridge resolves the request after the desktop session moves",
+    )
+    expect(prompts.some((prompt) => prompt.text === "不应在新目录执行")).toBe(false)
+    expect(reply("owner", "请在电脑重新接力")).toBe(true)
   } finally {
     for (const sessionID of waiting.keys()) complete(sessionID)
     pendingPoll?.(updateResponse([]))
