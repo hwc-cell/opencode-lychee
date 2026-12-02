@@ -774,11 +774,9 @@ function stepEvent(
 function errorInfo(message: Parameters<typeof usageLimit>[0]): TurnErrorInfo {
   const limit = { ...usageLimit(message), ...budgetLimit(message) }
   const hint = limit.kind ? undefined : errorHintKind(message.error)
-  return {
-    text: unwrapErrorMessage(message.error?.message ?? ""),
-    ...(hint ? { hint } : {}),
-    ...limit,
-  }
+  const info = { text: unwrapErrorMessage(message.error?.message ?? ""), ...limit }
+
+  return hint ? { ...info, hint } : info
 }
 
 function isFailedIdle(message: SessionMessageInfo): message is FailedIdle {
@@ -1080,7 +1078,7 @@ function groupContent(
   return groups
 }
 
-// Without a detail setting, as in stories and embeds, groups follow the older shell and edit toggles.
+// Without a detail setting, as in pages and embeds, groups follow the older shell and edit toggles.
 function contentGroupType(
   content: Content,
   shellExpanded: boolean,
