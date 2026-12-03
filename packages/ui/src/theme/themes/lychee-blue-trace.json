@@ -1,0 +1,83 @@
+{
+  "$schema": "https://opencode.ai/desktop-theme.json",
+  "name": "Lychee Blue Trace",
+  "id": "lychee-blue-trace",
+  "dark": {
+    "palette": {
+      "neutral": "#0B1222",
+      "ink": "#E1EBFA",
+      "primary": "#74CFFF",
+      "accent": "#C4ABFC",
+      "success": "#80D4B4",
+      "warning": "#EBCB81",
+      "error": "#FF8797",
+      "info": "#75C8E7",
+      "interactive": "#74CFFF",
+      "diffAdd": "#80D4B4",
+      "diffDelete": "#FF8797"
+    },
+    "overrides": {
+      "background-base": "#0B1222",
+      "background-weak": "#151F33",
+      "surface-raised-strong": "#151F33",
+      "surface-raised-strong-hover": "#202D45",
+      "input-base": "#0B1222",
+      "input-hover": "#151F33",
+      "text-base": "#E1EBFA",
+      "text-weak": "#A4B5CE",
+      "text-strong": "#E1EBFA",
+      "border-base": "#3F506D",
+      "border-hover": "#7894BC",
+      "border-active": "#7894BC",
+      "syntax-keyword": "#C4ABFC",
+      "syntax-string": "#80D4B4",
+      "syntax-primitive": "#EBCB81",
+      "syntax-variable": "#C4ABFC",
+      "syntax-property": "#75C8E7",
+      "markdown-heading": "#74CFFF",
+      "markdown-link": "#74CFFF",
+      "markdown-link-text": "#75C8E7",
+      "markdown-code": "#80D4B4",
+      "markdown-strong": "#C4ABFC"
+    }
+  },
+  "light": {
+    "palette": {
+      "neutral": "#F0F6FF",
+      "ink": "#192B46",
+      "primary": "#174D89",
+      "accent": "#684696",
+      "success": "#22614D",
+      "warning": "#785418",
+      "error": "#A5304B",
+      "info": "#235D76",
+      "interactive": "#174D89",
+      "diffAdd": "#22614D",
+      "diffDelete": "#A5304B"
+    },
+    "overrides": {
+      "background-base": "#F0F6FF",
+      "background-weak": "#E4EDF9",
+      "surface-raised-strong": "#E4EDF9",
+      "surface-raised-strong-hover": "#D8E5F5",
+      "input-base": "#F0F6FF",
+      "input-hover": "#E4EDF9",
+      "text-base": "#192B46",
+      "text-weak": "#49617E",
+      "text-strong": "#192B46",
+      "border-base": "#B2C7E3",
+      "border-hover": "#6784AC",
+      "border-active": "#6784AC",
+      "syntax-keyword": "#684696",
+      "syntax-string": "#22614D",
+      "syntax-primitive": "#785418",
+      "syntax-variable": "#5C4188",
+      "syntax-property": "#235D76",
+      "markdown-heading": "#174D89",
+      "markdown-link": "#174D89",
+      "markdown-link-text": "#235D76",
+      "markdown-code": "#22614D",
+      "markdown-strong": "#684696"
+    }
+  }
+}

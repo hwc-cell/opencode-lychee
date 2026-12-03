@@ -225,6 +225,10 @@ export const BUNDLED_THEME_SWATCHES = {
     dark: { sidebar: "#2a1a15", stage: "#372621", surface: "#41302b", primary: "#ec5b2b", accent: "#fff7f1" },
     light: { sidebar: "#f1e5de", stage: "#fff5f0", surface: "#e9ddd6", primary: "#ec5b2b", accent: "#c94d24" },
   },
+  "lychee-blue-trace": {
+    dark: { sidebar: "#0b1222", stage: "#181f30", surface: "#232b3d", primary: "#74cfff", accent: "#c4abfc" },
+    light: { sidebar: "#dfe6f1", stage: "#f0f6ff", surface: "#d7deea", primary: "#174d89", accent: "#684696" },
+  },
   "lychee-celadon": {
     dark: { sidebar: "#0f1b19", stage: "#1c2826", surface: "#273431", primary: "#69b09e", accent: "#f0707b" },
     light: { sidebar: "#e4eae8", stage: "#f5faf8", surface: "#dce2e0", primary: "#397d6d", accent: "#b83e4d" },
@@ -237,9 +241,21 @@ export const BUNDLED_THEME_SWATCHES = {
     dark: { sidebar: "#101820", stage: "#1d252e", surface: "#28313a", primary: "#7eb4ee", accent: "#68c6d8" },
     light: { sidebar: "#e8eef3", stage: "#fbfdff", surface: "#e0e6ec", primary: "#3975b5", accent: "#247a98" },
   },
+  "lychee-dunhuang": {
+    dark: { sidebar: "#1c211d", stage: "#282d29", surface: "#323733", primary: "#8dcaae", accent: "#e4bf77" },
+    light: { sidebar: "#eaddc2", stage: "#f8edd7", surface: "#e3d5b9", primary: "#255d52", accent: "#81511a" },
+  },
+  "lychee-ink-seal": {
+    dark: { sidebar: "#181613", stage: "#252320", surface: "#312f2b", primary: "#e9d3a8", accent: "#dd8b80" },
+    light: { sidebar: "#eae3d4", stage: "#f9f3e7", surface: "#e3dbcc", primary: "#463c30", accent: "#97383d" },
+  },
   "lychee-osmanthus-moon": {
     dark: { sidebar: "#111827", stage: "#1e2535", surface: "#283041", primary: "#d6a84b", accent: "#e85d68" },
     light: { sidebar: "#ede8d9", stage: "#fcf8ec", surface: "#e5e0d1", primary: "#8a5b12", accent: "#b83e4d" },
+  },
+  "lychee-phosphor": {
+    dark: { sidebar: "#071009", stage: "#131d16", surface: "#1e2820", primary: "#a8ea77", accent: "#f0c475" },
+    light: { sidebar: "#dee4ca", stage: "#eef3de", surface: "#d6dcc2", primary: "#3e621d", accent: "#77550b" },
   },
   "lychee-soda": {
     dark: { sidebar: "#0c1b20", stage: "#19282e", surface: "#243339", primary: "#58bed1", accent: "#ff6b76" },

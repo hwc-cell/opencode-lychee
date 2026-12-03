@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
-import type { TerminalColors } from "@opentui/core"
+import { RGBA, type TerminalColors } from "@opentui/core"
 import { allThemes, hasTheme, getOpenCodeClassicTheme, getOpenCodeTheme, parseTheme, resolveTheme } from "../src/theme"
 import { discoverThemes } from "../src/theme/discovery"
 import { configDirectories } from "../src/util/config-directories"
@@ -81,12 +81,41 @@ test("hasTheme checks theme presence", () => {
 test("registers every Lychee theme independently", () => {
   const themes = allThemes()
   expect(themes.lychee).toBeDefined()
-  for (const id of ["lychee-celadon", "lychee-china-red", "lychee-clear-sky", "lychee-osmanthus-moon", "lychee-soda"]) {
+  for (const id of [
+    "lychee-blue-trace",
+    "lychee-celadon",
+    "lychee-china-red",
+    "lychee-clear-sky",
+    "lychee-dunhuang",
+    "lychee-ink-seal",
+    "lychee-osmanthus-moon",
+    "lychee-phosphor",
+    "lychee-soda",
+  ]) {
     expect(themes[id]).toBeDefined()
     expect(themes[id]).not.toBe(themes.lychee)
     expect(() => parseTheme(themes[id]!, id)).not.toThrow()
   }
 })
+
+test.each(["lychee-phosphor", "lychee-blue-trace", "lychee-ink-seal", "lychee-dunhuang"])(
+  "%s keeps the same palette in TUI and desktop in both modes",
+  async (id) => {
+    const desktop = (await Bun.file(new URL(`../../ui/src/theme/themes/${id}.json`, import.meta.url)).json()) as Record<
+      "dark" | "light",
+      { palette: { neutral: string; ink: string; primary: string; accent: string } }
+    >
+    const source = allThemes()[id] as ThemeV1Json
+    for (const mode of ["dark", "light"] as const) {
+      const terminal = resolveTheme(source, mode)
+      const colors = desktop[mode].palette
+      expect(terminal.background.equals(RGBA.fromHex(colors.neutral))).toBe(true)
+      expect(terminal.text.equals(RGBA.fromHex(colors.ink))).toBe(true)
+      expect(terminal.primary.equals(RGBA.fromHex(colors.primary))).toBe(true)
+      expect(terminal.accent.equals(RGBA.fromHex(colors.accent))).toBe(true)
+    }
+  },
+)
 
 test("resolveTheme rejects circular color refs", () => {
   const item = structuredClone(opencodeV1)

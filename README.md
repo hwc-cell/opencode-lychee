@@ -24,7 +24,7 @@ OpenCode-Lychee 在尽量保持 OpenCode v2 架构、会话引擎、插件系统
 | 微信聊天桥        | 扫码连接微信 iLink Bot，支持媒体、追问回答、队列管理、独立项目与历史会话、任务回执和后台常驻             |
 | 荔枝小结          | `/summary`（兼容 `/lycheexj`）控制退出 TUI 时的中文会话小结，保存到 `.opencode/reports/`                 |
 | 成本记账          | `/autolychee` 可在退出 TUI 时把本次 AI 成本同步到荔枝记账                                                |
-| 荔枝主题          | 荔枝、晴空、汽水、青瓷、中国红、桂月主题均为独立内置主题，不覆盖上游主题                                 |
+| 荔枝主题          | 荔枝经典、晴空、汽水、青瓷、山河红、桂月，另有极客风的磷光终端、冷蓝线路和国风的墨印、敦煌             |
 | macOS 语音输入    | 按住左 Command 录音，松开后用本地 whisper.cpp 转写                                                       |
 | 上游兼容          | 保留 OpenCode v2 CLI、后台服务、插件、模型与会话能力                                                     |
 | Open Use（macOS） | 灰蓝色箭头光标、指定窗口与控件观察；真实点击/输入须本地开启并逐次确认，详见 [使用说明](docs/open-use.md) |
@@ -91,6 +91,10 @@ OpenCode-Lychee weixin autostart   # macOS 后台常驻
 - `lychee-celadon`
 - `lychee-china-red`
 - `lychee-osmanthus-moon`
+- `lychee-phosphor`（磷光终端）
+- `lychee-blue-trace`（冷蓝线路）
+- `lychee-ink-seal`（墨印）
+- `lychee-dunhuang`（敦煌）
 
 输入 `/summary` 或 `/lycheexj` 开关荔枝小结。开启后退出 TUI 会生成中文 Markdown，小结保存在当前项目 `.opencode/reports/`。
 
