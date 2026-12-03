@@ -33,6 +33,7 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
   let sequence = 0
   let questionPending = false
   let desktopDirectory = second
+  let failDesktopLookup = false
   let uploadSlots = 0
   let summaries = 0
   let exitCode: number | undefined
@@ -107,6 +108,10 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
       }
       const sessionID = url.pathname.match(/\/session\/([^/]+)/)?.[1]
       if (request.method === "GET" && url.pathname === `/api/session/${sessionID}`) {
+        if (sessionID === "ses_desktop" && failDesktopLookup) {
+          failDesktopLookup = false
+          return Response.json({ message: "Fixture server restarting" }, { status: 503 })
+        }
         const directory = sessionID === "ses_desktop" ? desktopDirectory : first
         return Response.json({
           data: {
@@ -335,8 +340,11 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
     }
     inject(`/takeover ${codes.code}`, "group-a")
     await until(() => reply("group-a", "仅限扫码账号私聊"), "group cannot redeem a session")
+    failDesktopLookup = true
     inject(`/takeover ${codes.code}`)
-    await until(() => reply("owner", "已接入「电脑版测试会话」"), "owner connects desktop session")
+    await until(() => reply("owner", "同一个接力码"), "temporary takeover lookup failure is reported")
+    inject(`/takeover ${codes.code}`)
+    await until(() => reply("owner", "已接入「电脑版测试会话」"), "owner retries the same code")
     expect(state().sessions?.[keyOwner]).toBe("ses_desktop")
     expect(state().conversations?.[keyOwner]?.directory).toBe(second)
     inject(`/takeover ${codes.code}`)

@@ -1,5 +1,6 @@
 import { EOL } from "node:os"
 import { Effect, Option } from "effect"
+import { appendErrorHint } from "@opencode/util/error-hint"
 import { Commands } from "../commands"
 import { Runtime } from "../../framework/runtime"
 import { Service, type Endpoint } from "@opencode/client/effect/service"
@@ -42,7 +43,9 @@ export default Runtime.handler(
     )
     yield* Effect.promise(() => writeBody(response.body, process.stdout))
     if (!response.ok) {
-      process.stderr.write(`HTTP ${response.status} ${response.statusText}${EOL}`)
+      const message = `HTTP ${response.status} ${response.statusText}`
+      const locale = process.env.OPENCODE_LANG ?? process.env.LYCHEE_LANG ?? "zh"
+      process.stderr.write(appendErrorHint(message, { status: response.status }, locale).replaceAll("\n", EOL) + EOL)
       process.exitCode = 1
     }
   }),

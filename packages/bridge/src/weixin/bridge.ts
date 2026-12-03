@@ -21,7 +21,7 @@ import {
   switchSession,
 } from "./conversations"
 import { handleChatCommand, type ChatCommandControls, type ChatSessionEntry } from "../commands"
-import { consumeWeixinOffer, readOfferedFile } from "./offers"
+import { consumeWeixinOffer, peekWeixinOffer, readOfferedFile } from "./offers"
 import { generateStageSummary, readStageSummary } from "../summary"
 import {
   deliverMessage,
@@ -314,14 +314,19 @@ export async function runWeixinBridge(opts: BridgeOptions): Promise<void> {
       takeover: async (code) => {
         if (isQueued(chat) || pending.has(chat)) return t("takeoverBusy")
         const generation = generations.get(chat) ?? 0
-        const offer = consumeWeixinOffer("session", code, cred)
+        const offer = peekWeixinOffer("session", code, cred)
         if (!offer) return t("offerInvalid")
-        const info = await client.session
-          .get({ sessionID: offer.id }, { signal: AbortSignal.timeout(5000) })
-          .catch(() => undefined)
-        if (!info || !handoffMatches(info, offer.id, offer.directory)) return t("takeoverUnavailable")
+        let info: SessionInfo
+        try {
+          info = await client.session.get({ sessionID: offer.id }, { signal: AbortSignal.timeout(5000) })
+        } catch (error) {
+          return t(statusCode(error) === 404 ? "takeoverUnavailable" : "takeoverRetry")
+        }
+        if (!handoffMatches(info, offer.id, offer.directory)) return t("takeoverUnavailable")
         if ((generations.get(chat) ?? 0) !== generation || isQueued(chat) || pending.has(chat)) return t("takeoverBusy")
         if (readState().credential?.token !== cred.token) return t("offerInvalid")
+        const redeemed = consumeWeixinOffer("session", code, cred)
+        if (!redeemed || redeemed.id !== offer.id || redeemed.directory !== offer.directory) return t("offerInvalid")
         invalidate(chat)
         numberedSessions.delete(chat)
         updateState((next) => {

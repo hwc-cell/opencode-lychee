@@ -72,11 +72,11 @@ export async function offerWeixinFile(filename: string) {
   })
 }
 
-export function consumeWeixinOffer<Kind extends Offer["kind"]>(
+function loadWeixinOffer<Kind extends Offer["kind"]>(
   kind: Kind,
   code: string,
   credential: Pick<WeixinCredential, "userId" | "accountId">,
-): Extract<Offer, { kind: Kind }> | undefined {
+) {
   if (!tokenPattern.test(code)) return
   const filename = offerPath(code)
   try {
@@ -86,11 +86,39 @@ export function consumeWeixinOffer<Kind extends Offer["kind"]>(
       owner: string
       expires: number
     }
-    if (data.account !== credential.accountId || data.owner !== credential.userId || data.offer.kind !== kind) return
+    if (
+      data.account !== credential.accountId ||
+      data.owner !== credential.userId ||
+      data.offer.kind !== kind ||
+      !Number.isFinite(data.expires) ||
+      data.expires <= Date.now()
+    )
+      return
+    return { filename, offer: data.offer as Extract<Offer, { kind: Kind }> }
+  } catch {
+    return
+  }
+}
+
+export function peekWeixinOffer<Kind extends Offer["kind"]>(
+  kind: Kind,
+  code: string,
+  credential: Pick<WeixinCredential, "userId" | "accountId">,
+) {
+  return loadWeixinOffer(kind, code, credential)?.offer
+}
+
+export function consumeWeixinOffer<Kind extends Offer["kind"]>(
+  kind: Kind,
+  code: string,
+  credential: Pick<WeixinCredential, "userId" | "accountId">,
+) {
+  const record = loadWeixinOffer(kind, code, credential)
+  if (!record) return
+  try {
     // Unlink is atomic. Only one process can consume the same code.
-    unlinkSync(filename)
-    if (data.expires <= Date.now()) return
-    return data.offer as Extract<Offer, { kind: Kind }>
+    unlinkSync(record.filename)
+    return record.offer
   } catch {
     return
   }

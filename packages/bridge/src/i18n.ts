@@ -39,6 +39,7 @@ const messages: Record<BridgeLang, Record<string, string>> = {
     takeoverUsage: "在电脑打开会话，输入 /weixin-handoff 获取接力码，然后在这里发送 /takeover <接力码>。",
     takeoverBusy: "当前聊天还有任务在处理。请等它结束，再从电脑生成新的接力码。",
     takeoverUnavailable: "找不到对应的会话，或该会话已归档。请确认电脑和微信桥连接同一服务。",
+    takeoverRetry: "暂时无法确认电脑会话。连接恢复后，可在有效期内用同一个接力码重试。",
     handoffMoved: "会话目录已变更或会话已归档。请在电脑重新接力。",
     handoffCheckFailed: "暂时无法确认接力会话。请检查电脑是否在线或重新接力。",
     takeoverReady:
@@ -180,6 +181,7 @@ const messages: Record<BridgeLang, Record<string, string>> = {
     takeoverUsage: "Open a TUI session, use /weixin-handoff, then send /takeover <code> here.",
     takeoverBusy: "This chat still has tasks running. Wait for them to finish, then generate another code.",
     takeoverUnavailable: "The session was not found or is archived. Check that the TUI and bridge use the same server.",
+    takeoverRetry: "Could not check the desktop session. Retry with the same code before it expires.",
     handoffMoved: "The session moved or was archived. Hand it off again from the computer.",
     handoffCheckFailed: "Could not verify the handed-off session. Check the computer or hand it off again.",
     takeoverReady:
