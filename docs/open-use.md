@@ -93,7 +93,7 @@ OpenCode-Lychee open-use doctor --allow-input
 { "windowID": 123, "x": 100, "y": 80, "seconds": 8 }
 ```
 
-光标会跟随窗口位置；绑定时禁止桌面 `cursor`，要切回桌面必须先 `release_window`。
+光标会跟随窗口。窗口缩小或移到屏幕边缘，导致落点不可见时，光标会暂时隐藏。只要显示时间还没结束，落点重新可见时光标就会恢复。重复选中同一个窗口会保留已有光标和控件观察。要切回桌面模式，先调用 `release_window`。
 
 真实操作必须先 `observe_window`，取返回的 `observation.id` 和该窗口内的控件 `id`，不能猜编号：
 

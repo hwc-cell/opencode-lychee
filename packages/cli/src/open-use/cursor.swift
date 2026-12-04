@@ -126,6 +126,12 @@ final class CursorView: NSView {
 
 @MainActor
 final class CursorController: NSObject {
+    private enum PointerPlacement {
+        case positioned
+        case outside
+        case unavailable
+    }
+
     private let panel: NSPanel
     private let pointer: CursorView
     private var buffer = Data()
@@ -231,17 +237,20 @@ final class CursorController: NSObject {
         }
     }
 
-    private func placeWindowPointer(x: Double, y: Double) -> Bool {
+    private func placeWindowPointer(x: Double, y: Double) -> PointerPlacement {
         let visible = windows()
-        guard let bound = selected, let fresh = visible.first(where: { $0.id == bound.id }), fresh.pid == bound.pid,
-              x.isFinite, y.isFinite, x >= 0, y >= 0, x < fresh.bounds.width, y < fresh.bounds.height,
-              let primary = NSScreen.screens.first else { return false }
+        guard let bound = selected, let fresh = visible.first(where: { $0.id == bound.id }), fresh.pid == bound.pid
+        else { return .unavailable }
+        selected = fresh
+
+        let screens = NSScreen.screens
+        guard x.isFinite, y.isFinite, x >= 0, y >= 0, x < fresh.bounds.width, y < fresh.bounds.height,
+              let primary = screens.first else { return .outside }
         // CGWindow bounds use Quartz global top-left points; AppKit uses bottom-left points.
         let point = NSPoint(x: fresh.bounds.x + x, y: primary.frame.maxY - fresh.bounds.y - y)
-        guard let screen = NSScreen.screens.first(where: {
+        guard let screen = screens.first(where: {
             point.x >= $0.frame.minX && point.x < $0.frame.maxX && point.y > $0.frame.minY && point.y <= $0.frame.maxY
-        }) else { return false }
-        selected = fresh
+        }) else { return .outside }
         let frame = NSRect(x: point.x - CursorView.hotspot.x,
                            y: point.y - (CursorView.canvas.height - CursorView.hotspot.y),
                            width: CursorView.canvas.width, height: CursorView.canvas.height)
@@ -259,7 +268,7 @@ final class CursorController: NSObject {
             panel.orderFront(nil)
         } else { panel.orderOut(nil) }
         state = CursorState(visible: panel.isVisible, displayID: screenID(screen), x: x, y: y)
-        return true
+        return .positioned
     }
 
     private func expire(after seconds: Double) {
@@ -285,11 +294,10 @@ final class CursorController: NSObject {
             guard let id = command.windowID, let window = windows(id).first else {
                 return CursorReply(id: command.id, ok: false, error: "Window is unavailable. List windows again; never fall back to another window.")
             }
-            hide()
+            if selected?.id != window.id || selected?.pid != window.pid {
+                releaseWindow()
+            }
             selected = window
-            invalidateObservation()
-            readApproved = nil
-            state = CursorState(visible: false, displayID: nil, x: nil, y: nil)
             return CursorReply(id: command.id, ok: true, state: currentState())
         case "release_window":
             releaseWindow()
@@ -303,15 +311,28 @@ final class CursorController: NSObject {
                   let seconds = command.seconds, seconds.isFinite, (1...30).contains(seconds) else {
                 return CursorReply(id: command.id, ok: false, error: "Select this exact window first. Use window-local points and seconds in 1...30.")
             }
-            guard placeWindowPointer(x: x, y: y) else {
-                hide()
-                return CursorReply(id: command.id, ok: false, error: "Window is unavailable or coordinates are outside the visible window. Refresh windows; do not retry elsewhere.")
+            switch placeWindowPointer(x: x, y: y) {
+            case .positioned:
+                break
+            case .outside:
+                return CursorReply(id: command.id, ok: false, error: "Coordinates are outside the visible window. Check the bound window's current bounds and use a point inside it.")
+            case .unavailable:
+                releaseWindow()
+                return CursorReply(id: command.id, ok: false, error: "Window is unavailable. List windows again; never fall back to another window.")
             }
             tracking?.cancel()
             tracking = Task {
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
-                    if !placeWindowPointer(x: x, y: y) { releaseWindow(); return }
+                    switch placeWindowPointer(x: x, y: y) {
+                    case .positioned:
+                        break
+                    case .outside:
+                        panel.orderOut(nil)
+                    case .unavailable:
+                        releaseWindow()
+                        return
+                    }
                 }
             }
             expire(after: seconds)
