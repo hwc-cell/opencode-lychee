@@ -23,6 +23,7 @@ import { appendServerErrorHint, formatServerError } from "@/runtime/server/error
 import { Skill } from "@opencode/schema/skill"
 import { Session } from "@opencode/schema/session"
 import { abort } from "@opencode/util/abort"
+import { errorHintKind } from "@opencode/util/error-hint"
 import { parseSessionMention } from "@opencode/util/session-mention"
 import { createKnownServerSessions, createServerSessionEntries } from "@/shell/commands/palette"
 import { rankSessionTitle } from "./session-match"
@@ -334,7 +335,7 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
             kind === "command"
               ? appendServerErrorHint(
                   formatServerError(error, language.t, language.t("common.requestFailed")),
-                  error,
+                  errorHintKind(error),
                   language.t,
                 )
               : composerErrorMessage(language, error),
@@ -672,7 +673,7 @@ export function createComposerModel(adapter: ComposerAdapter, options?: { queue?
 }
 
 function composerErrorMessage(language: ReturnType<typeof useLanguage>, cause: unknown) {
-  const format = (message: string) => appendServerErrorHint(message, cause, language.t)
+  const format = (message: string) => appendServerErrorHint(message, errorHintKind(cause), language.t)
 
   if (Predicate.hasProperty(cause, "message") && Predicate.isString(cause.message)) return format(cause.message)
 

@@ -1,5 +1,5 @@
 import { Predicate } from "effect"
-import { errorHintKey, errorHintKind } from "@opencode/util/error-hint"
+import { errorHintKey, type ErrorHintKind } from "@opencode/util/error-hint"
 
 export type ConfigInvalidError = {
   name: "ConfigInvalidError"
@@ -21,8 +21,7 @@ export type ProviderModelNotFoundError = {
 
 type Translator = (key: string, vars?: Record<string, string | number>) => string
 
-export function appendServerErrorHint(message: string, error: unknown, translate: Translator) {
-  const kind = errorHintKind(error)
+export function appendServerErrorHint(message: string, kind: ErrorHintKind | undefined, translate: Translator) {
   return kind ? `${message}\n${translate(errorHintKey(kind))}` : message
 }
 

@@ -24,11 +24,11 @@ const decodeErrorDetails = Schema.decodeUnknownOption(
 export function errorInfo(message: Parameters<typeof usageLimit>[0]): TurnErrorInfo {
   const limit = { ...usageLimit(message), ...budgetLimit(message) }
   const hint = limit.kind ? undefined : errorHintKind(message.error)
-  return {
-    text: unwrapErrorMessage(message.error?.message ?? ""),
-    ...(hint ? { hint } : {}),
-    ...limit,
-  }
+  const info = { text: unwrapErrorMessage(message.error?.message ?? ""), ...limit }
+
+  if (hint) return { ...info, hint }
+
+  return info
 }
 
 const MAX_RETRY_AFTER_MS = 45 * 86_400_000

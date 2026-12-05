@@ -7,6 +7,7 @@ import lycheeSodaTheme from "./themes/lychee-soda.json"
 import { resolveThemeVariant } from "./resolve"
 import type { DesktopTheme } from "./types"
 
+// SAFETY: these checked-in palettes follow the desktop theme schema, but JSON imports widen their hex colors to string.
 const DEFAULT_THEMES = {
   "lychee-celadon": lycheeCeladonTheme as DesktopTheme,
   "lychee-china-red": lycheeChinaRedTheme as DesktopTheme,

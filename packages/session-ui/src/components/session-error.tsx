@@ -32,6 +32,7 @@ export function SessionErrorMessage(props: { message: string; links?: boolean })
 export function SessionError(props: { message: string; hint?: ErrorHintKind }) {
   const i18n = useI18n()
   const hint = () => props.hint ?? errorHintKind(props.message)
+
   return (
     <Card variant="error" class="error-card" data-kind="session-error-card">
       <div class="flex w-full min-w-0 items-start gap-2">

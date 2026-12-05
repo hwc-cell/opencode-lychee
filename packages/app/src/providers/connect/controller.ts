@@ -1,4 +1,5 @@
 import { useDialog } from "@opencode/ui/context/dialog"
+import { errorHintKind } from "@opencode/util/error-hint"
 import { createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js"
 import { useIntegrations } from "@/providers/catalog/integrations"
 import { useProviders } from "@/providers/catalog/providers"
@@ -45,7 +46,7 @@ export function createProviderDialogController(options: {
   const language = useLanguage()
 
   const describeError = (cause: unknown, fallback?: string) =>
-    appendServerErrorHint(formatServerError(cause, language.t, fallback), cause, language.t)
+    appendServerErrorHint(formatServerError(cause, language.t, fallback), errorHintKind(cause), language.t)
 
   const platform = usePlatform()
   const serverSDK = useServerSDK()
