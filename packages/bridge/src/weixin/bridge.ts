@@ -1,4 +1,5 @@
 import { OpenCode, type OpenCodeClient, type SessionInfo } from "@opencode/client"
+import { errorHintKind } from "@opencode/util/error-hint"
 import { randomUUID } from "node:crypto"
 import { stat } from "node:fs/promises"
 import { homedir } from "node:os"
@@ -9,7 +10,7 @@ import { sendChunked } from "../text"
 import { conversationKey, messageKey, promptID } from "./keys"
 import { queuedMessageID, discardQueuedMessages } from "./inbox"
 import { messagePrompt } from "./media"
-import { readState, updateState } from "./state"
+import { readState, rememberTask, updateState } from "./state"
 import {
   currentDirectory,
   rememberSession,
@@ -32,6 +33,7 @@ import {
   isQueued,
   isSessionRunning,
   queuedTasks,
+  runningPromptID,
   cancelQueuedTask,
   type BotSdk,
   type BridgeModelInfo,
@@ -41,6 +43,7 @@ import { t } from "../i18n"
 import { handlePermissionCommand, notifyPermissions } from "../permissions"
 import { handleQuestionCommand, notifyQuestions } from "../questions"
 import { formatReceipt } from "../receipt"
+import { formatTasks, type TaskOutcome } from "../tasks"
 
 export type BridgeOptions = {
   serverUrl: string
@@ -672,6 +675,29 @@ async function handleMessage(args: {
         return readState().busyModes?.[userKey] ?? "queue"
       },
       queue: { list: () => queuedTasks(userKey), cancel: (id) => cancelWaiting(id) },
+      tasks: async () => {
+        const sessionID = readState().sessions?.[userKey]
+        const admitted = ownerPrivate && sessionID ? runningPromptID(sessionID) : undefined
+        const active = admitted && queuedTasks(userKey).find((task) => task.running && admitted.startsWith(`msg_${task.id}`))
+        const waiting = active && sessionID
+          ? await args.client.permission
+              .list({ sessionID }, { signal: AbortSignal.timeout(2000) })
+              .then((requests) => requests.some((request) => request.sessionID === sessionID))
+              .catch(() => false)
+          : false
+        const current = readState()
+        const permissionID =
+          waiting && active && sessionID && current.sessions?.[userKey] === sessionID && runningPromptID(sessionID) === admitted
+            ? active.id
+            : undefined
+        return formatTasks(
+          queuedTasks(userKey).map((task) => ({
+            id: task.id,
+            status: task.running ? (task.id === permissionID ? "permission" : "running") : "queued",
+          })),
+          current.taskHistory?.[userKey] ?? [],
+        )
+      },
       models: {
         list: async () => {
           const res = (await sdk.v2.model.list(
@@ -763,18 +789,35 @@ async function handleMessage(args: {
     return
   }
 
+  const taskID = queuedMessageID(accountId, msg)
+  let settled = false
+  const record = (outcome: TaskOutcome) => {
+    if (settled) return
+    settled = true
+    try {
+      updateState((next) => {
+        if (next.credential?.token !== token) return
+        rememberTask(next, userKey, taskID, outcome)
+      })
+    } catch {
+      opts.log(`任务结果保存失败 (${taskID})`)
+    }
+  }
+
   // 未配置模型的用户: 引导配置(指令如 /model 已在上方放行)
   if (
     !state.models[userKey] &&
     !state.model &&
     !isHandoffSession(state, userKey, opts.dir, state.sessions?.[userKey])
   ) {
+    record({ status: "failed", reason: "model" })
     await reply(t("needModelConfig"))
     return
   }
 
   const ready = await session(userKey, model)
   if (!ready) {
+    record({ status: "failed", reason: "session" })
     await reply(t("noSession"))
     return
   }
@@ -794,9 +837,15 @@ async function handleMessage(args: {
   // 同一用户串行处理: 新消息在旧任务结束后执行
   await enqueue(
     userKey,
-    async (cancelled) => {
+    async (isCancelled) => {
+      const cancelled = () => {
+        if (!isCancelled()) return false
+        record({ status: "cancelled" })
+        return true
+      }
       await queuedNotice
       if (readState().sessions?.[userKey] !== sessionID) {
+        record({ status: "cancelled" })
         opts.log(`会话已切换, 跳过旧队列消息 (${sessionID})`)
         return
       }
@@ -806,12 +855,15 @@ async function handleMessage(args: {
       try {
         prompt = await messagePrompt(msg)
       } catch (error) {
-        if (!cancelled())
+        if (!cancelled()) {
+          record({ status: "failed", reason: "media", hint: errorHintKind(error) })
           await reply(t("mediaFailed", { error: error instanceof Error ? error.message : String(error) }))
+        }
         return
       }
       if (cancelled()) return
       if (!prompt.text && !prompt.files.length) {
+        record({ status: "failed", reason: "unsupported" })
         await reply(t("unsupported"))
         return
       }
@@ -825,6 +877,7 @@ async function handleMessage(args: {
           .catch(() => undefined)
         if (cancelled()) return
         if (!handoffMatches(info, sessionID, currentDirectory(current, userKey, opts.dir))) {
+          record({ status: "failed", reason: "target" })
           await reply(t(info ? "handoffMoved" : "handoffCheckFailed"))
           return
         }
@@ -852,12 +905,16 @@ async function handleMessage(args: {
               : undefined,
           reply,
           receipt: (receipt) => reply(formatReceipt(receipt)),
+          onOutcome: record,
           log: (m) => opts.log(m),
         })
       } finally {
         await stopTyping()
       }
     },
-    { id: queuedMessageID(accountId, msg), text: (text ?? t("queueAttachment")).replaceAll(/\s+/g, " ").slice(0, 80) },
-  )
+    { id: taskID, text: (text ?? t("queueAttachment")).replaceAll(/\s+/g, " ").slice(0, 80) },
+  ).catch((error) => {
+    record({ status: "failed", reason: "delivery", hint: errorHintKind(error) })
+    throw error
+  })
 }

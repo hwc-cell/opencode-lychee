@@ -3,7 +3,7 @@ import { handleChatCommand } from "../src/commands"
 import { cancelQueuedTask, enqueue, queuedTasks } from "../src/bot"
 import { discardQueuedMessages, queuedMessageID } from "../src/weixin/inbox"
 import { conversationKey, messageKey } from "../src/weixin/keys"
-import type { WeixinState } from "../src/weixin/state"
+import { rememberTask, type WeixinState } from "../src/weixin/state"
 
 function fixture() {
   const replies: string[] = []
@@ -23,6 +23,17 @@ function fixture() {
 }
 
 describe("chat management commands", () => {
+  test("updates one task after a retry and bounds its chat's saved history", () => {
+    const state: WeixinState = {}
+    rememberTask(state, "other", "other-task", { status: "completed" })
+    for (let i = 0; i < 12; i++) rememberTask(state, "chat", String(i), { status: "completed" })
+    rememberTask(state, "chat", "6", { status: "timedOut" })
+
+    expect(state.taskHistory?.chat?.map((task) => task.id)).toEqual(["6", "11", "10", "9", "8", "7", "5", "4", "3", "2"])
+    expect(state.taskHistory?.chat?.[0]?.status).toBe("timedOut")
+    expect(state.taskHistory?.other?.map((task) => task.id)).toEqual(["other-task"])
+  })
+
   test("lists and cancels one queued task in this chat", async () => {
     const gate = Promise.withResolvers<void>()
     const started = Promise.withResolvers<void>()

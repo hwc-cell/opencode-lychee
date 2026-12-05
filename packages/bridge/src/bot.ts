@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto"
-import { appendErrorHint } from "@opencode/util/error-hint"
+import { appendErrorHint, errorHintKind } from "@opencode/util/error-hint"
 import { bridgeLang, t } from "./i18n"
 import { turnReceipt, type ReceiptMessage, type TurnReceipt } from "./receipt"
+import type { TaskOutcome } from "./tasks"
 
 // 通道无关的聊天代理核心: 处理"发消息给 AI -> 等待 -> 回复"全过程。
 // 微信/Slack/Telegram/飞书 适配器共用, 自动获得:
@@ -74,6 +75,7 @@ export type DeliverArgs = {
   poll?: () => Promise<void>
   cancelled?: () => boolean
   receipt?: (receipt: TurnReceipt) => Promise<void>
+  onOutcome?: (outcome: TaskOutcome) => void
 }
 
 // 每次尝试的最长等待(看门狗), 超时视为模型超时; 可用 LYCHEE_MODEL_TIMEOUT_MS 覆盖
@@ -89,6 +91,7 @@ const WAIT_RECONNECT_MAX_MS = 10_000
 
 type RunState = {
   running: boolean
+  admittedPrompt?: string
   info: string
   tool?: string
   abortedByUser: boolean
@@ -175,6 +178,11 @@ export function cancelQueued(key: string): boolean {
 
 export function isSessionRunning(sessionID: string): boolean {
   return runState.get(sessionID)?.running ?? false
+}
+
+export function runningPromptID(sessionID: string) {
+  const state = runState.get(sessionID)
+  if (!state?.abortedByUser) return state?.admittedPrompt
 }
 
 type V2Session = BotSdk["v2"]["session"]
@@ -415,10 +423,22 @@ export async function interruptCurrent(args: {
 }
 
 export async function deliverMessage(args: DeliverArgs): Promise<void> {
-  if (args.cancelled?.()) return
+  if (args.cancelled?.()) {
+    args.onOutcome?.({ status: "cancelled" })
+    return
+  }
   const startedAt = Date.now()
   const { sdk, sessionID, text, reply, log } = args
-  const failure = (error: unknown) => reply(appendErrorHint(t("error"), error, bridgeLang()))
+  let settled = false
+  const finish = (outcome: TaskOutcome) => {
+    if (settled) return
+    settled = true
+    args.onOutcome?.(outcome)
+  }
+  const failure = (error: unknown, reason: "execution" | "delivery") => {
+    finish({ status: "failed", reason, hint: errorHintKind(error) })
+    return reply(appendErrorHint(t("error"), error, bridgeLang()))
+  }
   const notify = args.notify ?? reply
   const stream = args.stream ?? reply
   const v2 = sdk.v2.session
@@ -445,6 +465,7 @@ export async function deliverMessage(args: DeliverArgs): Promise<void> {
     await v2.switchModel({ sessionID, model: args.model }, { throwOnError: true }).catch(() => {})
   }
   log(`🤖 开始处理 (${sessionID})`)
+  let sendingResult = false
   try {
     await notify(t("started"))
     if (state.abortedByUser || args.cancelled?.()) return
@@ -465,7 +486,8 @@ export async function deliverMessage(args: DeliverArgs): Promise<void> {
           `prompt 递交失败 (${attempt}/${PROMPT_ADMISSION_ATTEMPTS}): ${error instanceof Error ? error.message : error}`,
         )
         if (attempt === PROMPT_ADMISSION_ATTEMPTS) {
-          await failure(error)
+          if (state.abortedByUser || args.cancelled?.()) return
+          await failure(error, "execution")
           return
         }
         await sleep(WAIT_RECONNECT_DELAY_MS)
@@ -478,12 +500,14 @@ export async function deliverMessage(args: DeliverArgs): Promise<void> {
       return
     }
 
+    state.admittedPrompt = promptID
     const outcome = await waitIdle(v2, sessionID, promptID, state, log, notify, stream, args.poll)
-    if (state.abortedByUser) {
+    if (state.abortedByUser || args.cancelled?.()) {
       log("被用户消息打断, 静默结束(通知已由新任务发出)")
       return
     }
     if (outcome === "timeout") {
+      finish({ status: "timedOut" })
       log(`看门狗超时 (${MODEL_TIMEOUT_MS / 1000}s), 已停止本轮且不自动重投`)
       state.abortedByUser = true
       await safeInterrupt(v2, sessionID)
@@ -497,12 +521,14 @@ export async function deliverMessage(args: DeliverArgs): Promise<void> {
     if (response && !response.error) {
       const report = async () => {
         if (state.abortedByUser || args.cancelled?.()) return
+        finish({ status: "completed" })
         await args
           .receipt?.(response.receipt!(Date.now() - startedAt))
           .catch((error) => log(`回执发送失败: ${error instanceof Error ? error.message : String(error)}`))
       }
       const finalText = response.text
       if (finalText) {
+        sendingResult = true
         if (state.rewritten || !finalText.startsWith(state.streamed)) {
           state.pending = ""
           await reply(t("replyRevised") + "\n\n" + finalText)
@@ -516,22 +542,25 @@ export async function deliverMessage(args: DeliverArgs): Promise<void> {
         await report()
         return
       }
+      finish({ status: "failed", reason: "noReply" })
       await reply(t("noReply"))
       return
     }
 
     const errorName = response?.error?.type ?? response?.error?.name
     if (errorName === "MessageAbortedError" || errorName === "session.interrupted") {
+      finish({ status: "cancelled" })
       await reply(t("interrupted", { what: state.info || t("thinking") }))
       return
     }
     log(`模型出错 (${errorName ?? "unknown"}), 服务端重试已结束, 不再重复提交用户消息`)
-    await failure(response?.error)
+    await failure(response?.error, "execution")
   } catch (error) {
     if (state.abortedByUser || args.cancelled?.()) return
     log(`处理失败: ${error instanceof Error ? error.message : error}`)
-    await failure(error)
+    await failure(error, sendingResult ? "delivery" : "execution")
   } finally {
+    if (state.abortedByUser || args.cancelled?.()) finish({ status: "cancelled" })
     if (runState.get(sessionID) === state) runState.delete(sessionID)
   }
 }

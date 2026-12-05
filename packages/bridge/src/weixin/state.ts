@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "n
 import { homedir } from "node:os"
 import { join } from "node:path"
 import type { WeixinMessage } from "./client"
+import { TASK_HISTORY_LIMIT, type TaskOutcome, type TaskRecord } from "../tasks"
 
 // 微信 iLink Bot 凭证与状态存储
 // 协议: https://raw.githubusercontent.com/epiral/weixin-bot/main/docs/protocol-spec.md
@@ -40,6 +41,7 @@ export type WeixinState = {
   // 默认模型(OpenCode-Lychee weixin configure 配置; 未配置时微信发消息会被引导配置)
   model?: { id: string; providerID: string; variant?: string }
   busyModes?: Record<string, "queue" | "interrupt">
+  taskHistory?: Record<string, TaskRecord[]>
   health?: {
     status: "starting" | "online" | "offline" | "expired" | "stopped"
     pid?: number
@@ -49,6 +51,13 @@ export type WeixinState = {
     lastOutboundAt?: string
     lastError?: string
   }
+}
+
+export function rememberTask(state: WeixinState, key: string, id: string, outcome: TaskOutcome) {
+  state.taskHistory ??= {}
+  const previous = state.taskHistory[key] ?? []
+  const record = { ...outcome, id, finishedAt: Date.now() }
+  state.taskHistory[key] = [record, ...previous.filter((task) => task.id !== id)].slice(0, TASK_HISTORY_LIMIT)
 }
 
 export function readState(): WeixinState {

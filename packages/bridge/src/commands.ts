@@ -25,6 +25,7 @@ export const CHAT_COMMANDS = [
   "/answer",
   "/reject-question",
   "/queue",
+  "/tasks",
   "/projects",
   "/sessions",
   "/takeover",
@@ -76,10 +77,16 @@ export async function handleChatCommand(args: {
     list: () => Array<{ id: string; text: string; running: boolean }>
     cancel: (id: string) => boolean
   }
+  tasks?: () => Promise<string>
 }): Promise<boolean> {
   const text = args.text.trim()
   const command = text.toLowerCase()
   const isOwner = args.fromUserId === args.ownerUserId
+
+  if (/^\/tasks(?:\s|$)/.test(command) && args.tasks) {
+    await args.reply(command === "/tasks" ? await args.tasks() : t("tasksUsage"))
+    return true
+  }
 
   if (command === "/queue" || command.startsWith("/queue ")) {
     if (!args.queue) return false

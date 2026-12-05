@@ -32,6 +32,7 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
   let cursor = 0
   let sequence = 0
   let questionPending = false
+  let permissionPending = false
   let desktopDirectory = second
   let failDesktopLookup = false
   let uploadSlots = 0
@@ -123,7 +124,14 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
           },
         })
       }
-      if (url.pathname.endsWith("/permission")) return Response.json({ data: [] })
+      if (url.pathname.endsWith("/permission")) {
+        return Response.json({
+          data:
+            permissionPending && sessionID === "ses_owner"
+              ? [{ id: "per_workflow", sessionID, action: "read", resources: ["fixture.txt"] }]
+              : [],
+        })
+      }
       if (url.pathname.endsWith("/form"))
         return Response.json({ data: questionPending && sessionID === "ses_owner" ? [form] : [] })
       if (url.pathname.endsWith("/form/frm_workflow"))
@@ -141,7 +149,10 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
       if (url.pathname.endsWith("/prompt")) {
         const body = (await request.json()) as { id: string; text: string }
         prompts.push({ sessionID: sessionID!, ...body })
-        if (body.text === "需要追问") questionPending = true
+        if (body.text === "需要追问") {
+          questionPending = true
+          permissionPending = true
+        }
         wake()
         return Response.json({ data: { id: body.id } })
       }
@@ -296,7 +307,7 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
     await until(() => reply("group-a", "只能切换"), "reject foreign session")
     expect(state().sessions?.[keyA]).toBe("ses_a")
 
-    inject("任务甲", "group-a")
+    const taskA = inject("任务甲", "group-a")
     await until(() => prompts.some((prompt) => prompt.text === "任务甲"), "group-a active prompt")
     inject("任务乙", "group-b")
     await until(() => prompts.some((prompt) => prompt.text === "任务乙"), "group-b active prompt")
@@ -325,9 +336,26 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
     await until(() => reply("group-a", "任务回执"), "completion receipt")
     await until(() => prompts.some((prompt) => prompt.text === "保留乙2"), "other chat's queue is preserved")
     expect(prompts.some((prompt) => prompt.text === "不要执行甲2")).toBe(false)
+    inject("/tasks", "group-a")
+    await until(() => reply("group-a", "最近任务"), "task history command")
+    const history = outgoing.findLast((item) => item.context === "context-group-a" && item.text.includes("最近任务"))!.text
+    expect(history).toContain(`${promptID(account, taskA).slice(4, 16)} · 已完成`)
+    expect(history).toContain(`${cancelledID} · 已取消`)
+    expect(history).not.toContain("任务甲")
+    expect(history).not.toContain("不要执行甲2")
+    inject("/tasks", "group-b")
+    await until(() => reply("group-b", "最近任务"), "separate chat history")
+    const otherHistory = outgoing.findLast((item) => item.context === "context-group-b" && item.text.includes("最近任务"))!
+    expect(otherHistory.text).not.toContain(cancelledID)
 
     const ownerTask = inject("需要追问")
     await until(() => reply("owner", "frm_workflow"), "question notification through polling")
+    const ownerID = promptID(account, ownerTask).slice(4, 16)
+    inject("/tasks")
+    await until(() => reply("owner", `${ownerID} · 权限待确认`), "live pending permission")
+    permissionPending = false
+    inject("/tasks")
+    await until(() => reply("owner", `${ownerID} · 运行中`), "permission cleared while the task is still running")
     inject("/answer frm_workflow 2")
     await until(() => answered.length === 1, "question submitted through chat")
     expect(answered).toEqual([{ answer: { q0: "B" } }])
@@ -391,6 +419,11 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
     )
     expect(prompts.some((prompt) => prompt.text === "不应在新目录执行")).toBe(false)
     expect(reply("owner", "请在电脑重新接力")).toBe(true)
+    const movedID = promptID(account, moved).slice(4, 16)
+    expect(state().taskHistory?.[keyOwner]?.[0]).toMatchObject({ id: movedID, status: "failed", reason: "target" })
+    inject("/tasks")
+    await until(() => reply("owner", `${movedID} · 失败`), "failed task remains queryable after the reply")
+    expect(reply("owner", "检查原会话，必要时重新接力")).toBe(true)
   } finally {
     for (const sessionID of waiting.keys()) complete(sessionID)
     pendingPoll?.(updateResponse([]))

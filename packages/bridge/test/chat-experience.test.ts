@@ -3,6 +3,7 @@ import { OpenCode } from "@opencode/client"
 import { cancelQueued, deliverMessage, enqueue, isQueued, isSessionRunning, readTurnResponse } from "../src/bot"
 import { handleChatCommand } from "../src/commands"
 import { handlePermissionCommand, notifyPermissions } from "../src/permissions"
+import type { TaskOutcome } from "../src/tasks"
 import { makeBotSdk } from "../src/weixin/bridge"
 
 function assistant(id: string, text: string) {
@@ -29,6 +30,7 @@ describe("reply boundaries", () => {
       return Response.json({ data: { id: "msg_current" } })
     })
     const replies: string[] = []
+    const outcomes: TaskOutcome[] = []
     try {
       await deliverMessage({
         sdk: makeBotSdk(OpenCode.make({ baseUrl: server.url.href })),
@@ -37,6 +39,7 @@ describe("reply boundaries", () => {
         promptID: "msg_current",
         notify: async () => {},
         log: () => {},
+        onOutcome: (outcome) => outcomes.push(outcome),
         reply: async (message) => {
           replies.push(message)
         },
@@ -44,6 +47,7 @@ describe("reply boundaries", () => {
       expect(replies).toHaveLength(1)
       expect(replies[0]).toMatch(/检查配置或重新连接|Check them or reconnect/)
       expect(replies[0]).not.toContain("fixture private details")
+      expect(outcomes).toEqual([{ status: "failed", reason: "execution", hint: "auth" }])
     } finally {
       server.stop(true)
     }
