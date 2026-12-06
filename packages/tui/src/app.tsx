@@ -214,6 +214,7 @@ export type TuiInput = {
       }
     | undefined
   >
+  reconnectDelay?: number
   log?: LogSink
 }
 
@@ -414,6 +415,7 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                               url={input.server.endpoint.url}
                                               headers={headers}
                                               service={service}
+                                              reconnectDelay={input.reconnectDelay}
                                             >
                                               <PermissionProvider>
                                                 <DataProvider directory={directory}>
