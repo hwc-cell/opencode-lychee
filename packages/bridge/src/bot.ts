@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { appendErrorHint, errorHintKind } from "@opencode/util/error-hint"
 import { bridgeLang, t } from "./i18n"
-import { turnReceipt, type ReceiptMessage, type TurnReceipt } from "./receipt"
+import { taskReceipt, turnReceipt, type ReceiptMessage, type TurnReceipt } from "./receipt"
 import type { TaskOutcome } from "./tasks"
 
 // 通道无关的聊天代理核心: 处理"发消息给 AI -> 等待 -> 回复"全过程。
@@ -521,9 +521,10 @@ export async function deliverMessage(args: DeliverArgs): Promise<void> {
     if (response && !response.error) {
       const report = async () => {
         if (state.abortedByUser || args.cancelled?.()) return
-        finish({ status: "completed" })
+        const receipt = response.receipt!(Date.now() - startedAt)
+        finish({ status: "completed", receipt: taskReceipt(receipt) })
         await args
-          .receipt?.(response.receipt!(Date.now() - startedAt))
+          .receipt?.(receipt)
           .catch((error) => log(`回执发送失败: ${error instanceof Error ? error.message : String(error)}`))
       }
       const finalText = response.text

@@ -11,6 +11,14 @@ export type TurnReceipt = {
   costUSD?: number
 }
 
+export type TaskReceipt = Omit<TurnReceipt, "files">
+
+const RECEIPT_CHECK_LIMIT = 10
+
+export function taskReceipt({ durationMs, tools, checks, git, costUSD }: TurnReceipt): TaskReceipt {
+  return { durationMs, tools, checks: checks.slice(0, RECEIPT_CHECK_LIMIT), git, costUSD }
+}
+
 export type ReceiptMessage = {
   cost?: number
   snapshot?: { files?: string[] }
@@ -83,7 +91,7 @@ export function turnReceipt(messages: ReceiptMessage[], durationMs: number): Tur
   }
 }
 
-export function formatReceipt(receipt: TurnReceipt) {
+export function formatReceipt(receipt: TaskReceipt & { files?: string[] }) {
   const en = bridgeLang() === "en"
   const status = (value: string) =>
     ({
@@ -92,16 +100,20 @@ export function formatReceipt(receipt: TurnReceipt) {
       failed: en ? "failed" : "失败",
       unconfirmed: en ? "unconfirmed" : "未确认",
     })[value]
-  const files = receipt.files.slice(0, 10).join("、")
+  const files = receipt.files
   return [
     en ? "📋 Task receipt" : "📋 任务回执",
     `${en ? "Duration" : "耗时"}: ${Math.ceil(receipt.durationMs / 1000)}s`,
-    `${en ? "Recorded file changes" : "记录到的文件改动"}: ${files || (en ? "none recorded" : "暂无记录")}${receipt.files.length > 10 ? ` (+${receipt.files.length - 10})` : ""}`,
+    ...(files
+      ? [
+          `${en ? "Recorded file changes" : "记录到的文件改动"}: ${files.slice(0, 10).join("、") || (en ? "none recorded" : "暂无记录")}${files.length > 10 ? ` (+${files.length - 10})` : ""}`,
+        ]
+      : []),
     `${en ? "Tools" : "工具执行"}: ${receipt.tools.completed} ${en ? "completed" : "完成"}, ${receipt.tools.failed} ${en ? "failed" : "失败"}`,
     `${en ? "Checks" : "检查"}: ${
       receipt.checks.length
         ? receipt.checks
-            .slice(0, 10)
+            .slice(0, RECEIPT_CHECK_LIMIT)
             .map((check) => `${check.command}: ${status(check.status)}`)
             .join("; ")
         : en

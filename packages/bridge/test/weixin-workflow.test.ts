@@ -19,6 +19,16 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
   const keyA = `${account}#group:group-a`
   const keyB = `${account}#group:group-b`
   const keyOwner = `${account}#owner`
+  const oldTaskID = "aabbccddeeff"
+  const evidence = [
+    { command: "bun test", exit: 0 },
+    { command: "git commit -m fixture", exit: 0 },
+    { command: "git push", exit: 1 },
+  ].map(({ command, exit }) => ({
+    type: "tool",
+    name: "shell",
+    state: { status: "completed", input: { command }, metadata: { exit } },
+  }))
   const outgoing: Array<{ context: string; text: string }> = []
   const prompts: Array<{ sessionID: string; id: string; text: string }> = []
   const modelSwitches: string[] = []
@@ -176,7 +186,9 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
                       {
                         id: `msg_reply_${prompt.id}`,
                         type: "assistant",
-                        content: [{ type: "text", text: `完成：${prompt.text}` }],
+                        snapshot: { files: ["fixture/private-example.ts"] },
+                        cost: 0.042,
+                        content: [{ type: "text", text: `完成：${prompt.text}` }, ...evidence],
                       },
                     ]
                   : []),
@@ -205,6 +217,7 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
       workDir: first,
       model: { id: "fixture", providerID: "fixture" },
       sessions: { [keyA]: "ses_a", [keyB]: "ses_b", [keyOwner]: "ses_owner" },
+      taskHistory: { [keyA]: [{ id: oldTaskID, status: "completed", finishedAt: Date.now() }] },
     } satisfies WeixinState),
   )
   const watcher = watch(stateDir, wake)
@@ -323,6 +336,16 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
   }
   const reply = (group: string, text: string) =>
     outgoing.some((message) => message.context === `context-${group}` && message.text.includes(text))
+  const taskDetail = async (id: string, group?: string) => {
+    const start = outgoing.length
+    const command = inject(`/tasks ${id}`, group)
+    await until(() => state().acknowledged?.includes(messageKey(account, command)) === true, "task detail command completes")
+    return outgoing
+      .slice(start)
+      .filter((item) => item.context === `context-${group ?? "owner"}`)
+      .map((item) => item.text)
+      .join("\n")
+  }
   try {
     await until(() => Boolean(pendingPoll), "first getupdates")
     inject(`/where ${second}`, "group-a")
@@ -341,6 +364,7 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
     expect(state().sessions?.[keyA]).toBe("ses_a")
 
     const taskA = inject("任务甲", "group-a")
+    const taskAID = promptID(account, taskA).slice(4, 16)
     await until(() => prompts.some((prompt) => prompt.text === "任务甲"), "group-a active prompt")
     inject("任务乙", "group-b")
     await until(() => prompts.some((prompt) => prompt.text === "任务乙"), "group-b active prompt")
@@ -368,6 +392,7 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
     complete("ses_a")
     complete("ses_b")
     await until(() => reply("group-a", "任务回执"), "completion receipt")
+    expect(reply("group-a", `/tasks ${taskAID}`)).toBe(true)
     await until(() => !state().inbox?.[messageKey(account, taskA)], "completed inbox entry removed")
     await redeliver(taskA)
     await until(() => prompts.some((prompt) => prompt.text === "保留乙2"), "other chat's queue is preserved")
@@ -375,7 +400,7 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
     inject("/tasks", "group-a")
     await until(() => reply("group-a", "最近任务"), "task history command")
     const history = outgoing.findLast((item) => item.context === "context-group-a" && item.text.includes("最近任务"))!.text
-    expect(history).toContain(`${promptID(account, taskA).slice(4, 16)} · 已完成`)
+    expect(history).toContain(`${taskAID} · 已完成`)
     expect(history).toContain(`${cancelledID} · 已取消`)
     expect(history).not.toContain("任务甲")
     expect(history).not.toContain("不要执行甲2")
@@ -383,6 +408,18 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
     await until(() => reply("group-b", "最近任务"), "separate chat history")
     const otherHistory = outgoing.findLast((item) => item.context === "context-group-b" && item.text.includes("最近任务"))!
     expect(otherHistory.text).not.toContain(cancelledID)
+    const detail = await taskDetail(taskAID.toUpperCase(), "group-a")
+    expect(detail).toContain(`${taskAID} · 已完成`)
+    expect(detail).toMatch(/耗时: \d+s/)
+    expect(detail).toContain("bun test: 通过")
+    expect(detail).toContain("Git commit: 成功; push: 失败")
+    expect(detail).toContain("$0.0420")
+    expect(detail).not.toContain("fixture/private-example.ts")
+    const savedTask = state().taskHistory?.[keyA]?.find((task) => task.id === taskAID)
+    expect(JSON.stringify(savedTask)).not.toContain("fixture/private-example.ts")
+    expect(await taskDetail(taskAID, "group-b")).toContain("当前聊天找不到")
+    expect(await taskDetail(oldTaskID, "group-a")).toContain("这条记录只有任务状态")
+    expect(await taskDetail(cancelledID, "group-a")).toContain("已取消")
 
     const ownerTask = inject("需要追问")
     await until(() => reply("owner", "frm_workflow"), "question notification through polling")
@@ -460,6 +497,7 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
     inject("/tasks")
     await until(() => reply("owner", `${movedID} · 失败`), "failed task remains queryable after the reply")
     expect(reply("owner", "检查原会话，必要时重新接力")).toBe(true)
+    expect(await taskDetail(movedID)).toContain("检查原会话，必要时重新接力")
     await until(() => !Object.keys(state().inbox ?? {}).length, "all test messages settled before restart")
 
     await stopBridge()
@@ -477,6 +515,7 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
     output = watchBridge(child)
     await until(() => Boolean(pendingPoll), "bridge resumes polling after restart")
     expect(state().inbox?.[staleKey]).toBeUndefined()
+    expect(await taskDetail(taskAID, "group-a")).toBe(detail)
     await redeliver(cancelled)
     await redeliver(taskA)
     const before = outgoing.filter((item) => item.context === "context-group-b").length

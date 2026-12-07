@@ -683,10 +683,12 @@ async function handleMessage(args: {
         return readState().busyModes?.[userKey] ?? "queue"
       },
       queue: { list: () => queuedTasks(userKey), cancel: (id) => cancelWaiting(id) },
-      tasks: async () => {
+      tasks: async (id) => {
         const sessionID = readState().sessions?.[userKey]
         const admitted = ownerPrivate && sessionID ? runningPromptID(sessionID) : undefined
-        const active = admitted && queuedTasks(userKey).find((task) => task.running && admitted.startsWith(`msg_${task.id}`))
+        const active = admitted && queuedTasks(userKey).find(
+          (task) => task.running && (!id || task.id === id) && admitted.startsWith(`msg_${task.id}`),
+        )
         const waiting = active && sessionID
           ? await args.client.permission
               .list({ sessionID }, { signal: AbortSignal.timeout(2000) })
@@ -704,6 +706,7 @@ async function handleMessage(args: {
             status: task.running ? (task.id === permissionID ? "permission" : "running") : "queued",
           })),
           current.taskHistory?.[userKey] ?? [],
+          id,
         )
       },
       models: {
@@ -912,7 +915,7 @@ async function handleMessage(args: {
                 }
               : undefined,
           reply,
-          receipt: (receipt) => reply(formatReceipt(receipt)),
+          receipt: (receipt) => reply(`${formatReceipt(receipt)}\n${t("tasksRecall", { id: taskID })}`),
           onOutcome: record,
           log: (m) => opts.log(m),
         })

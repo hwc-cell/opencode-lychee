@@ -77,14 +77,15 @@ export async function handleChatCommand(args: {
     list: () => Array<{ id: string; text: string; running: boolean }>
     cancel: (id: string) => boolean
   }
-  tasks?: () => Promise<string>
+  tasks?: (id?: string) => Promise<string>
 }): Promise<boolean> {
   const text = args.text.trim()
   const command = text.toLowerCase()
   const isOwner = args.fromUserId === args.ownerUserId
 
   if (/^\/tasks(?:\s|$)/.test(command) && args.tasks) {
-    await args.reply(command === "/tasks" ? await args.tasks() : t("tasksUsage"))
+    const [, id, ...extra] = command.split(/\s+/)
+    await args.reply(!extra.length && (!id || /^[0-9a-f]{12}$/.test(id)) ? await args.tasks(id) : t("tasksUsage"))
     return true
   }
 
