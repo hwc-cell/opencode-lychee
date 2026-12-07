@@ -208,7 +208,8 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
     } satisfies WeixinState),
   )
   const watcher = watch(stateDir, wake)
-  const child = Bun.spawn([process.execPath, fileURLToPath(new URL("./fixture/weixin-runner.ts", import.meta.url))], {
+  const runner = fileURLToPath(new URL("./fixture/weixin-runner.ts", import.meta.url))
+  const startBridge = () => Bun.spawn([process.execPath, runner], {
     cwd: path.dirname(fileURLToPath(import.meta.url)),
     stdin: "ignore",
     stdout: "pipe",
@@ -231,15 +232,38 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
       LYCHEE_MODEL_TIMEOUT_MS: "15000",
     },
   })
-  const stdout = new Response(child.stdout).text()
-  const stderr = new Response(child.stderr).text().then((text) => {
-    errors = text
-    return text
-  })
-  void child.exited.then((code) => {
-    exitCode = code
-    wake()
-  })
+  let child = startBridge()
+  const watchBridge = (bridge: typeof child) => {
+    const stdout = new Response(bridge.stdout).text()
+    const stderr = new Response(bridge.stderr).text().then((text) => {
+      errors = text
+    })
+    void bridge.exited.then((code) => {
+      exitCode = code
+      wake()
+    })
+    return Promise.all([stdout, stderr])
+  }
+  let output = watchBridge(child)
+  async function stopBridge() {
+    for (const sessionID of waiting.keys()) complete(sessionID)
+    child.kill()
+    pendingPoll?.(updateResponse([]))
+    pendingPoll = undefined
+    let forced = false
+    const deadline = setTimeout(() => {
+      forced = true
+      child.kill("SIGKILL")
+    }, 2000)
+    const code = await child.exited
+    clearTimeout(deadline)
+    await output
+    pendingPoll?.(updateResponse([]))
+    pendingPoll = undefined
+    expect(forced).toBe(false)
+    // Windows SIGTERM terminates the process instead of running its signal handler.
+    if (process.platform !== "win32") expect(code).toBe(0)
+  }
   const until = (predicate: () => boolean, label: string) =>
     new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -272,6 +296,13 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
       listeners.add(check)
       check()
     })
+  const deliver = (message: WeixinMessage) => {
+    if (pendingPoll) {
+      const resolve = pendingPoll
+      pendingPoll = undefined
+      resolve(updateResponse([message]))
+    } else updates.push([message])
+  }
   const inject = (text: string, group?: string) => {
     const message: WeixinMessage = {
       seq: ++sequence,
@@ -281,12 +312,14 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
       message_type: 1,
       item_list: [{ type: 1, text_item: { text } }],
     }
-    if (pendingPoll) {
-      const resolve = pendingPoll
-      pendingPoll = undefined
-      resolve(updateResponse([message]))
-    } else updates.push([message])
+    deliver(message)
     return message
+  }
+  const redeliver = async (message: WeixinMessage) => {
+    const before = Number(state().cursor)
+    deliver(message)
+    await until(() => Number(state().cursor) > before, "bridge advances the cursor past a repeated delivery")
+    expect(state().inbox?.[messageKey(account, message)]).toBeUndefined()
   }
   const reply = (group: string, text: string) =>
     outgoing.some((message) => message.context === `context-${group}` && message.text.includes(text))
@@ -297,7 +330,7 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
     expect(state().sessions?.[keyA]).toBeUndefined()
     expect(state().sessions?.[keyB]).toBe("ses_b")
     expect(state().workDir).toBe(first)
-    inject("/status", "group-b")
+    const statusB = inject("/status", "group-b")
     await until(() => reply("group-b", first), "group-b keeps its directory")
     inject("/projects", "group-a")
     await until(() => reply("group-a", `1. ${first}`), "project list")
@@ -331,9 +364,12 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
     inject(`/queue cancel ${cancelledID}`, "group-a")
     await until(() => reply("group-a", "已取消这条"), "cancel one waiting message")
     await until(() => !state().inbox?.[messageKey(account, cancelled)], "cancelled inbox entry removed immediately")
+    await redeliver(cancelled)
     complete("ses_a")
     complete("ses_b")
     await until(() => reply("group-a", "任务回执"), "completion receipt")
+    await until(() => !state().inbox?.[messageKey(account, taskA)], "completed inbox entry removed")
+    await redeliver(taskA)
     await until(() => prompts.some((prompt) => prompt.text === "保留乙2"), "other chat's queue is preserved")
     expect(prompts.some((prompt) => prompt.text === "不要执行甲2")).toBe(false)
     inject("/tasks", "group-a")
@@ -424,23 +460,42 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
     inject("/tasks")
     await until(() => reply("owner", `${movedID} · 失败`), "failed task remains queryable after the reply")
     expect(reply("owner", "检查原会话，必要时重新接力")).toBe(true)
+    await until(() => !Object.keys(state().inbox ?? {}).length, "all test messages settled before restart")
+
+    await stopBridge()
+    // Simulate an inbox left behind by the previous bridge implementation.
+    const saved = state()
+    const staleKey = messageKey(account, cancelled)
+    await writeFile(stateFile, JSON.stringify({
+      ...saved,
+      acknowledged: saved.acknowledged?.filter((key) => key !== staleKey),
+      inbox: { [staleKey]: cancelled },
+    }))
+    exitCode = undefined
+    errors = ""
+    child = startBridge()
+    output = watchBridge(child)
+    await until(() => Boolean(pendingPoll), "bridge resumes polling after restart")
+    expect(state().inbox?.[staleKey]).toBeUndefined()
+    await redeliver(cancelled)
+    await redeliver(taskA)
+    const before = outgoing.filter((item) => item.context === "context-group-b").length
+    await redeliver(statusB)
+    const newStatus = inject("/status", "group-b")
+    await until(
+      () => state().acknowledged?.includes(messageKey(account, newStatus)) === true,
+      "a fresh command is handled after restart",
+    )
+    expect(outgoing.filter((item) => item.context === "context-group-b")).toHaveLength(before + 1)
+    expect(prompts.filter((prompt) => prompt.text === "任务甲")).toHaveLength(1)
+    expect(prompts.some((prompt) => prompt.text === "不要执行甲2")).toBe(false)
   } finally {
-    for (const sessionID of waiting.keys()) complete(sessionID)
-    pendingPoll?.(updateResponse([]))
-    child.kill()
-    let forced = false
-    const deadline = setTimeout(() => {
-      forced = true
-      child.kill("SIGKILL")
-    }, 2000)
-    const code = await child.exited
-    clearTimeout(deadline)
-    await Promise.all([stdout, stderr])
-    watcher.close()
-    server.stop(true)
-    await rm(root, { recursive: true, force: true })
-    expect(forced).toBe(false)
-    // Windows SIGTERM terminates the process instead of running its signal handler.
-    if (process.platform !== "win32") expect(code).toBe(0)
+    try {
+      if (child.exitCode === null) await stopBridge()
+    } finally {
+      watcher.close()
+      server.stop(true)
+      await rm(root, { recursive: true, force: true })
+    }
   }
 }, 20000)

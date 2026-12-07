@@ -8,7 +8,7 @@ import { getUpdates, messageText, sendText, sendTyping, sendWeixinFile, type Wei
 import { keepTyping } from "../activity"
 import { sendChunked } from "../text"
 import { conversationKey, messageKey, promptID } from "./keys"
-import { queuedMessageID, discardQueuedMessages } from "./inbox"
+import { acknowledgeMessages, discardQueuedMessages, hasSettledTask, queuedMessageID } from "./inbox"
 import { messagePrompt } from "./media"
 import { readState, rememberTask, updateState } from "./state"
 import {
@@ -260,12 +260,11 @@ export async function runWeixinBridge(opts: BridgeOptions): Promise<void> {
 
   let cursor = state.cursor ?? ""
   let timeout = 45_000
-  // getupdates 可能重复推送。inFlight 防止并发重复处理，completed 覆盖游标切换期间的短暂重复。
+  // getupdates may redeliver a message. The inbox tracks pending work and state.acknowledged tracks consumed messages.
   const inFlight = new Set<string>()
-  const completed = new Set<string>()
   const handlers = new Set<Promise<void>>()
   const schedule = (key: string, msg: WeixinMessage) => {
-    if (inFlight.has(key) || completed.has(key)) return
+    if (inFlight.has(key)) return
     inFlight.add(key)
     const chat = conversationKey(cred.accountId, msg)
     const localSessions = () => listSessions(readState(), chat, opts.dir)
@@ -378,12 +377,9 @@ export async function runWeixinBridge(opts: BridgeOptions): Promise<void> {
       },
     })
       .then(() => {
-        completed.add(key)
-        if (completed.size > 2000) completed.delete(completed.values().next().value!)
         updateState((next) => {
-          if (next.credential?.token !== cred.token || !next.inbox) return
-          delete next.inbox[key]
-          if (Object.keys(next.inbox).length === 0) delete next.inbox
+          if (next.credential?.token !== cred.token) return
+          acknowledgeMessages(next, [key])
         })
       })
       .catch((error) => {
@@ -396,7 +392,17 @@ export async function runWeixinBridge(opts: BridgeOptions): Promise<void> {
     handlers.add(task)
   }
 
-  for (const [key, msg] of Object.entries(state.inbox ?? {})) schedule(key, msg)
+  // Older versions could leave a re-delivered task in the inbox after recording a terminal result.
+  const settled = Object.entries(state.inbox ?? {})
+    .filter(([, msg]) => hasSettledTask(state, cred.accountId, msg))
+    .map(([key]) => key)
+  const recovered = settled.length
+    ? updateState((next) => {
+        if (next.credential?.token !== cred.token) return
+        acknowledgeMessages(next, settled)
+      })
+    : state
+  for (const [key, msg] of Object.entries(recovered.inbox ?? {})) schedule(key, msg)
   opts.log(`微信 Bot 已启动 (${cred.accountId}), 等待消息… (Ctrl+C 停止)`)
 
   while (running) {
@@ -450,10 +456,12 @@ export async function runWeixinBridge(opts: BridgeOptions): Promise<void> {
         next.cursor = nextCursor
         next.inbox = next.inbox ?? {}
         next.contexts = next.contexts ?? {}
+        const acknowledged = new Set(next.acknowledged)
         const now = new Date().toISOString()
         for (const msg of incoming) {
           const key = messageKey(cred.accountId, msg)
-          next.inbox[key] = next.inbox[key] ?? msg
+          if (acknowledged.has(key) || next.inbox[key] || hasSettledTask(next, cred.accountId, msg)) continue
+          next.inbox[key] = msg
           next.contexts[conversationKey(cred.accountId, msg)] = msg.context_token!
         }
         if (incoming.length > 0 && next.health) {

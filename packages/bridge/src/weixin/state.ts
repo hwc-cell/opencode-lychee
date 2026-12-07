@@ -22,6 +22,8 @@ export type WeixinState = {
   cursor?: string
   // 已从微信确认接收、但尚未完整处理成功的消息。与 cursor 同次落盘，防止进程崩溃后丢消息。
   inbox?: Record<string, WeixinMessage>
+  // Recent inbound message keys that the bridge has finished or cancelled.
+  acknowledged?: string[]
   // (accountId#userId) -> sessionID (opencode 会话映射)
   sessions?: Record<string, string>
   // (accountId#userId) -> 最近 context_token
