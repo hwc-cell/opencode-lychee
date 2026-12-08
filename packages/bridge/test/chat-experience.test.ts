@@ -4,6 +4,7 @@ import { cancelQueued, deliverMessage, enqueue, isQueued, isSessionRunning, read
 import { handleChatCommand } from "../src/commands"
 import { handlePermissionCommand, notifyPermissions } from "../src/permissions"
 import type { TaskOutcome } from "../src/tasks"
+import { sendChunked } from "../src/text"
 import { makeBotSdk } from "../src/weixin/bridge"
 
 function assistant(id: string, text: string) {
@@ -172,21 +173,78 @@ describe("reply boundaries", () => {
     }
   })
 
-  test("a failed start notification releases the running state", async () => {
-    const server = fixtureServer(() => Response.json({ data: { id: "msg_current" } }))
+  test("a failed start notification records an unstarted task and releases its running state", async () => {
+    const outcomes: TaskOutcome[] = []
+    const replies: string[] = []
+    let submissions = 0
+    const server = fixtureServer(() => {
+      submissions++
+      return Response.json({ data: { id: "msg_current" } })
+    })
     try {
       await deliverMessage({
         sdk: makeBotSdk(OpenCode.make({ baseUrl: server.url.href })),
         sessionID: "failed-notice",
         text: "work",
         log: () => {},
-        reply: async () => {},
-        notify: async () => {
-          throw new Error("offline")
+        reply: async (text) => {
+          replies.push(text)
         },
+        notify: async () => {
+          throw new Error("network error")
+        },
+        onOutcome: (outcome) => outcomes.push(outcome),
       })
+      expect(submissions).toBe(0)
+      expect(outcomes).toEqual([{ status: "failed", reason: "startNotice", hint: "network" }])
+      expect(replies[0]).toMatch(/任务未开始|task did not start/i)
       expect(isSessionRunning("failed-notice")).toBe(false)
     } finally {
+      server.stop(true)
+    }
+  })
+
+  test("a partially delivered stream retries only its unsent text before recording completion", async () => {
+    const finished = Promise.withResolvers<void>()
+    const full = "abcdefghijklmnop".repeat(131)
+    const sent: string[] = []
+    const outcomes: TaskOutcome[] = []
+    let attempts = 0
+    const server = fixtureServer(async (request) => {
+      if (request.url.endsWith("/wait")) {
+        await finished.promise
+        return new Response(null, { status: 204 })
+      }
+      if (request.url.includes("/message")) {
+        return Response.json({
+          data: [assistant("msg_reply", full), { id: "msg_current", type: "user" }],
+          cursor: {},
+        })
+      }
+      return Response.json({ data: { id: "msg_current" } })
+    })
+    try {
+      await deliverMessage({
+        sdk: makeBotSdk(OpenCode.make({ baseUrl: server.url.href })),
+        sessionID: "partial-stream",
+        promptID: "msg_current",
+        text: "work",
+        log: () => {},
+        notify: async () => {},
+        reply: (text) =>
+          sendChunked(text, async (chunk) => {
+            if (++attempts === 2) {
+              finished.resolve()
+              throw new Error("fixture refused the second chunk")
+            }
+            sent.push(chunk)
+          }),
+        onOutcome: (outcome) => outcomes.push(outcome),
+      })
+      expect(sent.map((chunk) => chunk.replace(/^\(\d+\/\d+\) /, "")).join("")).toBe(full)
+      expect(outcomes).toMatchObject([{ status: "completed" }])
+    } finally {
+      finished.resolve()
       server.stop(true)
     }
   })

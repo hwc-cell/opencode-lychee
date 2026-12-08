@@ -19,6 +19,15 @@ export function chunkText(text: string, limit = 2000): string[] {
   return chunks
 }
 
+export class PartialSendError extends Error {
+  constructor(
+    cause: unknown,
+    readonly remaining: string,
+  ) {
+    super(cause instanceof Error ? cause.message : "Message delivery failed", { cause })
+  }
+}
+
 /** Apply the channel limit to every reply, including commands and permission notices. */
 export async function sendChunked(text: string, send: (text: string) => Promise<void>, limit = 2000) {
   let reserve = 0
@@ -30,7 +39,12 @@ export async function sendChunked(text: string, send: (text: string) => Promise<
       continue
     }
     for (const [index, chunk] of chunks.entries()) {
-      await send(chunks.length > 1 ? `(${index + 1}/${chunks.length}) ${chunk}` : chunk)
+      try {
+        await send(chunks.length > 1 ? `(${index + 1}/${chunks.length}) ${chunk}` : chunk)
+      } catch (error) {
+        if (index === 0) throw error
+        throw new PartialSendError(error, chunks.slice(index).join(""))
+      }
     }
     return
   }

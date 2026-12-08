@@ -7,7 +7,7 @@ export type TaskOutcome =
   | { status: "cancelled" | "timedOut" }
   | {
       status: "failed"
-      reason: "model" | "session" | "media" | "unsupported" | "target" | "execution" | "noReply" | "delivery"
+      reason: "model" | "session" | "media" | "unsupported" | "target" | "startNotice" | "execution" | "noReply" | "delivery"
       hint?: ErrorHintKind
     }
 

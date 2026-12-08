@@ -3,6 +3,7 @@ import { appendErrorHint, errorHintKind } from "@opencode/util/error-hint"
 import { bridgeLang, t } from "./i18n"
 import { taskReceipt, turnReceipt, type ReceiptMessage, type TurnReceipt } from "./receipt"
 import type { TaskOutcome } from "./tasks"
+import { PartialSendError } from "./text"
 
 // 通道无关的聊天代理核心: 处理"发消息给 AI -> 等待 -> 回复"全过程。
 // 微信/Slack/Telegram/飞书 适配器共用, 自动获得:
@@ -289,7 +290,7 @@ async function flushPending(state: RunState, stream: (text: string) => Promise<v
   try {
     await stream(chunk)
   } catch (error) {
-    state.pending = chunk + state.pending
+    state.pending = (error instanceof PartialSendError ? error.remaining : chunk) + state.pending
     throw error
   }
   log(`📤 流式已发 (${chunk.length} 字)`)
@@ -435,9 +436,11 @@ export async function deliverMessage(args: DeliverArgs): Promise<void> {
     settled = true
     args.onOutcome?.(outcome)
   }
-  const failure = (error: unknown, reason: "execution" | "delivery") => {
+  let failureReason: "startNotice" | "execution" | "delivery" = "startNotice"
+  const failure = (error: unknown, reason: typeof failureReason) => {
     finish({ status: "failed", reason, hint: errorHintKind(error) })
-    return reply(appendErrorHint(t("error"), error, bridgeLang()))
+    const message = t(reason === "startNotice" ? "tasks.reason.startNotice" : "error")
+    return reply(appendErrorHint(message, error, bridgeLang()))
   }
   const notify = args.notify ?? reply
   const stream = args.stream ?? reply
@@ -465,9 +468,9 @@ export async function deliverMessage(args: DeliverArgs): Promise<void> {
     await v2.switchModel({ sessionID, model: args.model }, { throwOnError: true }).catch(() => {})
   }
   log(`🤖 开始处理 (${sessionID})`)
-  let sendingResult = false
   try {
     await notify(t("started"))
+    failureReason = "execution"
     if (state.abortedByUser || args.cancelled?.()) return
     // admission 可能已在服务端成功、但响应在网络中丢失。所有重试复用同一个 ID，
     // 让 V2 exact-retry 去重，绝不能把可能包含工具调用的整轮对话重新执行。
@@ -529,7 +532,7 @@ export async function deliverMessage(args: DeliverArgs): Promise<void> {
       }
       const finalText = response.text
       if (finalText) {
-        sendingResult = true
+        failureReason = "delivery"
         if (state.rewritten || !finalText.startsWith(state.streamed)) {
           state.pending = ""
           await reply(t("replyRevised") + "\n\n" + finalText)
@@ -559,7 +562,7 @@ export async function deliverMessage(args: DeliverArgs): Promise<void> {
   } catch (error) {
     if (state.abortedByUser || args.cancelled?.()) return
     log(`处理失败: ${error instanceof Error ? error.message : error}`)
-    await failure(error, sendingResult ? "delivery" : "execution")
+    await failure(error, failureReason)
   } finally {
     if (state.abortedByUser || args.cancelled?.()) finish({ status: "cancelled" })
     if (runState.get(sessionID) === state) runState.delete(sessionID)
