@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, jest, test } from "bun:test"
 import { OpenCode } from "@opencode/client"
 import { cancelQueued, deliverMessage, enqueue, isQueued, isSessionRunning, readTurnResponse } from "../src/bot"
 import { handleChatCommand } from "../src/commands"
@@ -246,6 +246,66 @@ describe("reply boundaries", () => {
     } finally {
       finished.resolve()
       server.stop(true)
+    }
+  })
+
+  test("reports a timeout even when sending the buffered draft fails", async () => {
+    const polled = Promise.withResolvers<void>()
+    const outcomes: TaskOutcome[] = []
+    const replies: string[] = []
+    const streamed: string[] = []
+    let submissions = 0
+    let interrupts = 0
+    jest.useFakeTimers()
+    try {
+      const task = deliverMessage({
+        sdk: {
+          v2: {
+            model: { list: async () => ({}) },
+            session: {
+              create: async () => ({}),
+              prompt: async () => {
+                submissions++
+                return {}
+              },
+              switchModel: async () => ({}),
+              wait: () => new Promise(() => {}),
+              interrupt: async () => {
+                interrupts++
+                return {}
+              },
+              messages: async () => ({
+                data: { data: [assistant("msg_reply", "draft"), { id: "msg_current", type: "user" }] },
+              }),
+            },
+          },
+        },
+        sessionID: "timeout-draft",
+        promptID: "msg_current",
+        text: "work",
+        log: () => {},
+        notify: async () => {},
+        poll: async () => polled.resolve(),
+        stream: async (text) => {
+          streamed.push(text)
+          throw new Error("fixture rejected the draft")
+        },
+        reply: async (text) => {
+          replies.push(text)
+        },
+        onOutcome: (outcome) => outcomes.push(outcome),
+      })
+      await polled.promise
+      jest.advanceTimersByTime(Number(process.env.LYCHEE_MODEL_TIMEOUT_MS ?? 600_000))
+      await task
+      expect(submissions).toBe(1)
+      expect(interrupts).toBe(1)
+      expect(streamed).toContain("draft")
+      expect(outcomes).toEqual([{ status: "timedOut" }])
+      expect(replies).toHaveLength(1)
+      expect(replies[0]).toMatch(/超时|timed out/i)
+    } finally {
+      jest.useRealTimers()
     }
   })
 

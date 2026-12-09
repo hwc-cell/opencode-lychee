@@ -514,7 +514,9 @@ export async function deliverMessage(args: DeliverArgs): Promise<void> {
       log(`看门狗超时 (${MODEL_TIMEOUT_MS / 1000}s), 已停止本轮且不自动重投`)
       state.abortedByUser = true
       await safeInterrupt(v2, sessionID)
-      await flushPending(state, stream, log)
+      await flushPending(state, stream, log).catch((error) =>
+        log(`超时后发送剩余文字失败: ${error instanceof Error ? error.message : String(error)}`),
+      )
       await reply(t("timedOut"))
       return
     }
