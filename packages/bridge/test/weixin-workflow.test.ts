@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { messageKey, promptID } from "../src/weixin/keys"
+import { conversationKey, messageKey, promptID } from "../src/weixin/keys"
 import type { WeixinMessage } from "../src/weixin/client"
 import type { WeixinState } from "../src/weixin/state"
 
@@ -30,6 +30,7 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
     state: { status: "completed", input: { command }, metadata: { exit } },
   }))
   const outgoing: Array<{ context: string; text: string }> = []
+  const releaseRetryReceipt = Promise.withResolvers<void>()
   const prompts: Array<{ sessionID: string; id: string; text: string }> = []
   const modelSwitches: string[] = []
   const requests: string[] = []
@@ -97,11 +98,15 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
         const body = (await request.json()) as {
           msg: { context_token: string; item_list: Array<{ text_item: { text: string } }> }
         }
-        outgoing.push({
+        const message = {
           context: body.msg.context_token,
           text: body.msg.item_list.map((item) => item.text_item.text).join("\n"),
-        })
+        }
+        outgoing.push(message)
         wake()
+        if (message.context === "context-group-retry" && message.text.startsWith("📋 任务回执")) {
+          await releaseRetryReceipt.promise
+        }
         return Response.json({ ret: 0 })
       }
       if (url.pathname.endsWith("/getconfig")) return Response.json({ typing_ticket: "fixture" })
@@ -504,17 +509,48 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
     // Simulate an inbox left behind by the previous bridge implementation.
     const saved = state()
     const staleKey = messageKey(account, cancelled)
-    await writeFile(stateFile, JSON.stringify({
-      ...saved,
-      acknowledged: saved.acknowledged?.filter((key) => key !== staleKey),
-      inbox: { [staleKey]: cancelled },
-    }))
+    const retry: WeixinMessage = {
+      seq: ++sequence,
+      from_user_id: "owner",
+      group_id: "group-retry",
+      context_token: "context-group-retry",
+      message_type: 1,
+      item_list: [{ type: 1, text_item: { text: "重试任务" } }],
+    }
+    const retryChat = conversationKey(account, retry)
+    const retryKey = messageKey(account, retry)
+    const retryID = promptID(account, retry).slice(4, 16)
+    await writeFile(
+      stateFile,
+      JSON.stringify({
+        ...saved,
+        acknowledged: saved.acknowledged?.filter((key) => key !== staleKey),
+        inbox: { [staleKey]: cancelled, [retryKey]: retry },
+        sessions: { ...saved.sessions, [retryChat]: "ses_retry" },
+        taskHistory: {
+          ...saved.taskHistory,
+          [retryChat]: [{ id: retryID, status: "failed", reason: "delivery", finishedAt: Date.now() }],
+        },
+      } satisfies WeixinState),
+    )
     exitCode = undefined
     errors = ""
     child = startBridge()
     output = watchBridge(child)
     await until(() => Boolean(pendingPoll), "bridge resumes polling after restart")
     expect(state().inbox?.[staleKey]).toBeUndefined()
+    await until(() => prompts.some((prompt) => prompt.sessionID === "ses_retry"), "failed task is retrying")
+    expect(await taskDetail(retryID, "group-retry")).toContain(`${retryID} · 运行中`)
+    inject("/tasks", "group-retry")
+    await until(() => reply("group-retry", "最近任务"), "retry appears in the task list")
+    const retryList = outgoing.findLast((item) => item.context === "context-group-retry" && item.text.includes("最近任务"))
+    expect(retryList?.text).toContain(`${retryID} · 运行中`)
+    complete("ses_retry")
+    await until(() => reply("group-retry", "任务回执"), "retry sends its receipt")
+    expect(state().inbox?.[retryKey]).toBeDefined()
+    expect(await taskDetail(retryID, "group-retry")).toContain(`${retryID} · 已完成`)
+    releaseRetryReceipt.resolve()
+    await until(() => !state().inbox?.[retryKey], "retry completes")
     expect(await taskDetail(taskAID, "group-a")).toBe(detail)
     await redeliver(cancelled)
     await redeliver(taskA)
@@ -529,6 +565,7 @@ test("real bridge keeps chats isolated and delivers questions, queue cancellatio
     expect(prompts.filter((prompt) => prompt.text === "任务甲")).toHaveLength(1)
     expect(prompts.some((prompt) => prompt.text === "不要执行甲2")).toBe(false)
   } finally {
+    releaseRetryReceipt.resolve()
     try {
       if (child.exitCode === null) await stopBridge()
     } finally {

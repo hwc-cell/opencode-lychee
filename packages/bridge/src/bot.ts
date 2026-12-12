@@ -106,19 +106,21 @@ type RunState = {
 const runState = new Map<string, RunState>()
 const queues = new Map<string, Promise<void>>()
 const queueVersions = new Map<string, number>()
-const queueEntries = new Map<string, Array<{ id: string; text: string; running: boolean; cancelled: boolean }>>()
+type QueueEntry = { id: string; attemptID?: string; text: string; running: boolean; cancelled: boolean }
+const queueEntries = new Map<string, QueueEntry[]>()
 
 // 每个 key 串行执行任务; 已在队列中时新任务会排在旧任务之后
 export function enqueue<T>(
   key: string,
   task: (cancelled: () => boolean) => Promise<T>,
-  metadata?: { id?: string; text?: string },
+  metadata?: { id?: string; attemptID?: string; text?: string },
 ): Promise<T | undefined> {
   const prev = queues.get(key) ?? Promise.resolve()
   const version = queueVersions.get(key) ?? 0
   const entries = queueEntries.get(key) ?? []
   const entry = {
     id: metadata?.id ?? randomUUID().slice(0, 8),
+    attemptID: metadata?.attemptID,
     text: metadata?.text ?? "",
     running: false,
     cancelled: false,
@@ -154,7 +156,7 @@ export function enqueue<T>(
 export function queuedTasks(key: string) {
   return (queueEntries.get(key) ?? [])
     .filter((entry) => !entry.cancelled)
-    .map(({ id, text, running }) => ({ id, text, running }))
+    .map(({ id, attemptID, text, running }) => ({ id, attemptID, text, running }))
 }
 
 export function cancelQueuedTask(key: string, id: string) {

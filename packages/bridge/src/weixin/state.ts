@@ -55,10 +55,10 @@ export type WeixinState = {
   }
 }
 
-export function rememberTask(state: WeixinState, key: string, id: string, outcome: TaskOutcome) {
+export function rememberTask(state: WeixinState, key: string, id: string, outcome: TaskOutcome, attemptID?: string) {
   state.taskHistory ??= {}
   const previous = state.taskHistory[key] ?? []
-  const record = { ...outcome, id, finishedAt: Date.now() }
+  const record = { ...outcome, id, attemptID, finishedAt: Date.now() }
   state.taskHistory[key] = [record, ...previous.filter((task) => task.id !== id)].slice(0, TASK_HISTORY_LIMIT)
 }
 

@@ -696,14 +696,15 @@ async function handleMessage(args: {
               .catch(() => false)
           : false
         const current = readState()
-        const permissionID =
+        const permissionAttempt =
           waiting && active && sessionID && current.sessions?.[userKey] === sessionID && runningPromptID(sessionID) === admitted
-            ? active.id
+            ? active.attemptID
             : undefined
         return formatTasks(
           queuedTasks(userKey).map((task) => ({
             id: task.id,
-            status: task.running ? (task.id === permissionID ? "permission" : "running") : "queued",
+            attemptID: task.attemptID,
+            status: task.running ? (permissionAttempt && task.attemptID === permissionAttempt ? "permission" : "running") : "queued",
           })),
           current.taskHistory?.[userKey] ?? [],
           id,
@@ -801,6 +802,7 @@ async function handleMessage(args: {
   }
 
   const taskID = queuedMessageID(accountId, msg)
+  const attemptID = randomUUID()
   let settled = false
   const record = (outcome: TaskOutcome) => {
     if (settled) return
@@ -808,7 +810,7 @@ async function handleMessage(args: {
     try {
       updateState((next) => {
         if (next.credential?.token !== token) return
-        rememberTask(next, userKey, taskID, outcome)
+        rememberTask(next, userKey, taskID, outcome, attemptID)
       })
     } catch {
       opts.log(`任务结果保存失败 (${taskID})`)
@@ -923,7 +925,7 @@ async function handleMessage(args: {
         await stopTyping()
       }
     },
-    { id: taskID, text: (text ?? t("queueAttachment")).replaceAll(/\s+/g, " ").slice(0, 80) },
+    { id: taskID, attemptID, text: (text ?? t("queueAttachment")).replaceAll(/\s+/g, " ").slice(0, 80) },
   ).catch((error) => {
     record({ status: "failed", reason: "delivery", hint: errorHintKind(error) })
     throw error
